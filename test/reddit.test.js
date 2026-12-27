@@ -12,7 +12,7 @@ test('Reddit: posts and comments, deletes only what was chosen', opts, async (t)
   const cards = await results(app);
   assert.deepEqual(Object.keys(cards).sort(), ['r/ask', 'r/teens']);
   await app.getByLabel('Select post, r/ask').uncheck();
-  t.after(await goPro(app));
+  await goPro(app);
   await app.getByRole('button', { name: 'DELETE ALL' }).click();
   assert.equal(await app.getByText('Every post in this scan').count(), 0, 'deleting can’t be undone, so only flagged ones are offered');
   await app.locator('#confirm .danger').click();

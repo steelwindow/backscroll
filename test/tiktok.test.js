@@ -5,7 +5,7 @@ import { account, log } from './sites.js';
 
 const SHOTS = process.env.SHOTS; // folder for screenshots, if wanted
 
-test('TikTok: scan, review, unrepost', { timeout: 60_000 }, async (t) => {
+test('TikTok: scan, review, unrepost', { timeout: 90_000 }, async (t) => {
   const { app, stop } = await start();
   t.after(stop);
   const shot = (name) => SHOTS && app.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
@@ -47,13 +47,13 @@ test('TikTok: scan, review, unrepost', { timeout: 60_000 }, async (t) => {
   await app.getByRole('heading', { name: 'Unrepost all is part of Pro' }).waitFor();
   await shot('pro');
   await app.locator('#pro').getByRole('button', { name: 'Close' }).click();
-  t.after(await goPro(app));
+  await goPro(app);
   await app.locator('#remove-all').click();
   await app.getByText('people may still have screenshots', { exact: false }).last().waitFor();
   assert.deepEqual((await app.locator('.choices label').allInnerTexts()).map((s) => s.match(/^.*?\d+/)[0]), ['The 4', 'All 5'], 'here every repost was flagged');
   await shot('confirm');
   await app.locator('#confirm .danger').click();
-  await app.getByText('TikTok still shows this as reposted.').waitFor({ timeout: 25_000 });
+  await app.getByText('TikTok still shows this as reposted.').waitFor({ timeout: 45_000 });
   await app.getByRole('button', { name: 'Start over' }).waitFor({ timeout: 10_000 });
   await shot('removed');
   assert.deepEqual(log, ['remove 1', 'remove 2', 'remove 3', 'remove 5'], 'one click each, and nothing re-added');

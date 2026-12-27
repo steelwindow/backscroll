@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PLATFORMS } from './accounts.js';
 
 export const CATEGORIES = {
   hate: 'Racism and Nazism: praise, support or sympathetic jokes about Hitler, Nazism, white supremacy, or contempt for a race or nationality',
@@ -40,7 +41,24 @@ export const CATEGORIES = {
 
 const Category = z.enum(Object.keys(CATEGORIES));
 
+// Throwaway inboxes, which people use to collect free credits again and again.
+const THROWAWAY = /@(.+\.)?(mailinator|guerrillamail|sharklasers|10minutemail|temp-mail|tempmail|yopmail|trashmail|getnada|maildrop|dispostable|throwawaymail|mailnesia|moakt|emailondeck|fakeinbox|mohmal|tempmailo|minuteinbox)\.[a-z.]+$/i;
+const Email = z.string().trim().max(254).pipe(z.email('That doesn’t look like an email address.'));
+const Password = z.string().min(8, 'Use a password of at least 8 characters.').max(200);
+
+export const SignInRequest = z.object({ email: Email, password: z.string().max(200) });
+export const ResetRequest = z.object({ email: Email, password: Password });
+export const SignUpRequest = z.object({
+  email: Email.refine((e) => !THROWAWAY.test(e), 'Use your own email address, not a temporary one.'),
+  password: Password,
+});
+export const CodeRequest = z.object({ email: Email, code: z.string().trim().regex(/^\d{6}$/, 'The code is 6 digits.') });
+export const ScanRequest = z.object({ platform: z.enum(PLATFORMS), depth: z.number().int().min(1).max(3) });
+export const CancelRequest = z.object({ scan: z.string().max(64) });
+export const RefundRequest = z.object({ reason: z.enum(['broken', 'missing', 'twice', 'mind', 'law']) });
+
 export const CheckRequest = z.object({
+  scan: z.string().max(64),
   categories: z.array(Category).min(1),
   items: z
     .array(

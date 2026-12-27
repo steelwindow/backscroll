@@ -1,5 +1,5 @@
 import { Workspace, Stopped, closeLeftovers, sleep } from './src/browser.js';
-import { fillFooter } from './src/business.js';
+import { SERVER, contact, fillFooter } from './src/business.js';
 import { icon } from './src/icons.js';
 import { NeedsPerson, thumbnail } from './src/reader.js';
 import tiktok from './src/platforms/tiktok.js';
@@ -11,27 +11,37 @@ import { startOcr } from './src/ocr.js';
 import { CATEGORIES, GROUPS, checkLocally, checkWatchWords } from './src/rules.js';
 import { AGES, CLAUDE, PARENT, REQUIRED, SENT, hasRequired, isAdult, isCurrent, record } from './src/consent.js';
 import { sentBy } from './src/sent.js';
-import { ServerError, checkWithClaude, deleteKey, getPlan } from './src/api.js';
+import { ServerError, askRefund, cancelScan, checkWithClaude, deleteAccount, enter, getAccount, openScan, signOut } from './src/api.js';
+import { START, TOPICS } from './src/support.js';
+import { ERASED } from './src/wording.js';
 
 // Each platform has its own menu, because each needs its own process.
 const PLATFORMS = [tiktok, instagram, x, youtube, reddit];
-const BATCH = 10; // reposts per Claude request
+// How far the AI looks. Each step costs one more check. Fewer posts per request
+// means more attention for each.
+const DEPTHS = [
+  { name: 'Word match', about: 'Looks for words and phrases, on this computer. Expect some false alarms and misses.' },
+  { name: 'Quick', batch: 10, about: 'An AI reads each post for meaning, so jokes and slang are judged better.' },
+  { name: 'Careful', batch: 5, about: 'The AI takes longer over each post, for things that are hinted at.' },
+  { name: 'Deep', batch: 3, about: 'The AI thinks hardest about each post, for irony, coded phrases and mixed messages. The slowest.' },
+];
 const PRICE = {
   monthly: ['US$5 a month', 'Covers 31 days. Doesn’t renew by itself.'],
   lifetime: ['US$20 once', 'Works for as long as Backscroll runs.'],
 };
 // Checkout pages. Empty means that plan can't be bought yet, and the app says so.
-const BUY = { monthly: '', lifetime: '' };
-const ERASED = 'Deleted doesn’t mean erased. People may still have screenshots or copies, and the sites can keep their own records.';
+const BUY = { monthly: '', lifetime: '', credits: '' };
 
 const state = {
   platform: 'tiktok',
-  showData: false,
-  showSent: false, // the comments and messages screen
+  view: 'scan', // scan | sent | help | account | data
+  account: null, // what the server last said, see src/api.js
+  signIn: { mode: 'signup', email: '', problem: '' }, // signup | signin | reset | code
+  help: { path: [], problem: '' }, // topics opened so far
   sent: { items: [], checked: 0, name: '', notice: '' },
   busy: null, // null | {platform, kind: 'finding' | 'reading' | 'removing'}
   scans: Object.fromEntries(PLATFORMS.map((p) => [p.id, { items: [], notice: '', username: '' }])),
-  settings: { key: '', server: 'http://localhost:8787', off: ['language'], watch: '', cookieNotice: true },
+  settings: { token: '', server: SERVER, depth: 0, off: ['language'], watch: '', cookieNotice: true },
   consent: {}, // see src/consent.js
 };
 let run = null; // AbortController of whatever is happening now
@@ -54,14 +64,15 @@ function h(tag, props = {}, ...children) {
 }
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const categoryName = (id) => id === 'watch' ? 'Your watch words' : CATEGORIES.find((c) => c.id === id)?.name ?? id;
-const claudeOn = () => !!state.settings.key && isAdult(state.consent) && isCurrent(state.consent.claude);
+const depth = () => (isAdult(state.consent) ? state.settings.depth : 0); // under 18, nothing leaves the computer
+const claudeOn = () => depth() > 0 && isCurrent(state.consent.claude);
 const enabledCategories = () =>
   CATEGORIES.filter((c) => !state.settings.off.includes(c.id) && (!c.claudeOnly || claudeOn())).map((c) => c.id);
 
 // The words themselves are never saved, only what was flagged.
 function save() {
-  const scans = Object.fromEntries(Object.entries(state.scans).map(([id, { items, username, partial, auto }]) =>
-    [id, { username, partial, auto, items: items.map(({ segments, removing, ...rest }) => rest) }]));
+  const scans = Object.fromEntries(Object.entries(state.scans).map(([id, { items, username, partial, auto, ai }]) =>
+    [id, { username, partial, auto, ai, items: items.map(({ segments, removing, ...rest }) => rest) }]));
   return chrome.storage.local.set({ settings: state.settings, consent: state.consent, scans, sent: { ...state.sent, name: '', notice: '' } });
 }
 
@@ -81,7 +92,7 @@ function draw() {
 // ---------- jobs ----------
 
 async function job(platform, kind, work) {
-  if (state.busy || !hasRequired(state.consent)) return;
+  if (state.busy || !hasRequired(state.consent) || !state.settings.token) return;
   run = new AbortController();
   const { signal } = run;
   const scan = state.scans[platform.id];
@@ -117,6 +128,7 @@ async function job(platform, kind, work) {
 const find = async (platform, username) => {
   const finished = await job(platform, 'finding', async (workspace, scan) => {
     scan.items = [];
+    scan.ai = null; // a new scan is a new check
     scan.partial = true; // until the whole list has been found
     const tab = await workspace.openTab();
     const update = (list) => {
@@ -155,18 +167,21 @@ async function readAll(platform, workspace, scan, spareTab) {
   const { settings } = state;
   const categories = enabledCategories();
   let tabs = 1;
-  let useClaude = false;
-  if (settings.key) {
-    try {
-      const plan = await getPlan(settings);
-      tabs = plan.tabs;
-      useClaude = claudeOn() && plan.left > 0;
-      if (claudeOn() && !useClaude) scan.notice = 'You’ve used this month’s Claude checks, so this scan uses the basic word check.';
-    } catch (err) {
-      if (!(err instanceof ServerError)) throw err;
-      scan.notice = `${err.message} This scan runs at the free speed, with the basic word check.`;
+  try {
+    await refreshAccount();
+    tabs = state.account.tabs;
+    // Paid for once per scan. Carrying on with a stopped one costs nothing more.
+    if (scan.ai === null && claudeOn()) {
+      const { scan: id, maxPosts } = await openScan(settings, platform.id, depth());
+      scan.ai = { id, left: maxPosts, depth: depth(), asked: 0 };
+      await save();
     }
+  } catch (err) {
+    if (!(err instanceof ServerError)) throw err;
+    scan.notice = `${err.message} This scan used word match instead, which is free.`;
   }
+  const { ai } = scan;
+  const useClaude = claudeOn() && ai;
 
   const queue = scan.items.filter((i) => i.status === 'waiting' || i.status === 'failed');
   const ocr = await startOcr();
@@ -192,10 +207,14 @@ async function readAll(platform, workspace, scan, spareTab) {
     batch = [];
     if (!items.length) return;
     checks.push(
-      checkWithClaude(settings, items, categories).then(
-        (results) => items.forEach((item, i) => settle(item, results[i], 'claude')),
+      checkWithClaude(settings, ai.id, items, categories).then(
+        (results) => {
+          ai.asked += items.length;
+          items.forEach((item, i) => settle(item, results[i], 'claude'));
+        },
         (err) => {
-          scan.notice = `${err.message} Some got the basic word check instead.`;
+          if (err.status === 502) ai.left += items.length;
+          scan.notice = `${err.message} Those got word match instead.`;
           items.forEach((item) => settle(item, checkLocally(item.segments, categories), 'basic'));
         },
       ),
@@ -219,8 +238,13 @@ async function readAll(platform, workspace, scan, spareTab) {
         draw();
         continue;
       }
-      if (!useClaude) settle(item, checkLocally(item.segments, categories), 'basic');
-      else if (batch.push(item) >= BATCH) flush();
+      if (!useClaude || ai.left < 1) {
+        if (useClaude) scan.notice = `One check covers ${state.account.maxPosts.toLocaleString()} posts. The rest got word match, which is free.`;
+        settle(item, checkLocally(item.segments, categories), 'basic');
+        continue;
+      }
+      ai.left--;
+      if (batch.push(item) >= DEPTHS[ai.depth].batch) flush();
     }
   };
   try {
@@ -230,6 +254,12 @@ async function readAll(platform, workspace, scan, spareTab) {
     flush();
     await Promise.all(checks);
     await ocr.stop();
+    if (ai && !ai.asked) {
+      // The AI never got to look at anything, so the check goes back.
+      const { returned } = await cancelScan(settings, ai.id).catch(() => ({}));
+      if (returned) scan.ai = null;
+    }
+    await refreshAccount().catch(() => {});
   }
 }
 
@@ -295,32 +325,54 @@ async function unrepostAll(platform, scan) {
   if (choices.length) confirmRemoval(platform, choices);
 }
 
-/** Asks the server whether this key covers a feature, and shows the prices if not. */
-async function hasPro(feature, title, explain) {
-  if (!state.settings.key) return showPro(title, explain);
+/** True if anything changed, so the page isn't redrawn under someone who's typing. */
+async function refreshAccount() {
   try {
-    if ((await getPlan(state.settings))[feature]) return true;
-    return showPro(title, explain);
+    const before = JSON.stringify(state.account);
+    state.account = await getAccount(state.settings);
+    return JSON.stringify(state.account) !== before;
   } catch (err) {
-    if (!(err instanceof ServerError)) throw err;
-    return showPro(title, explain, err.message);
+    if (err.status === 401) await leave(err.message);
+    throw err;
   }
 }
 
-const PRO_INCLUDES = 'Pro includes taking everything down in one go, checking your comments and DMs, reading up to six posts at once, and up to 500 Claude checks a month.';
+/** Back to the sign-in screen. Results stay in this browser. */
+async function leave(problem = '') {
+  state.settings.token = '';
+  state.account = null;
+  state.view = 'scan';
+  state.signIn = { mode: 'signin', email: '', problem };
+  await save();
+  draw();
+}
+
+/** Asks the server whether this account covers a feature, and shows the prices if not. */
+async function hasPro(feature, title, explain) {
+  try {
+    await refreshAccount();
+    if (state.account[feature]) return true;
+    return showPro(title, explain);
+  } catch (err) {
+    if (!(err instanceof ServerError)) throw err;
+    return state.settings.token ? showPro(title, explain, err.message) : false;
+  }
+}
+
+const PRO_INCLUDES = 'Pro includes 4 AI checks a month for each app (18 and over only), taking everything down in one go, checking your comments and DMs, and reading up to six posts at once.';
 const prices = () => Object.entries(PRICE).map(([plan, [price, small]]) =>
   h('li', {}, h('b', {}, price), h('small', {}, small), BUY[plan] && h('a', { href: BUY[plan], target: '_blank' }, 'Buy')));
 
 function showPro(title, explain, problem = '') {
   const dialog = $('#pro');
-  const buy = Object.entries(BUY).filter(([, url]) => url);
+  const buy = BUY.monthly || BUY.lifetime;
   dialog.querySelector('h2').textContent = title;
   dialog.querySelector('.form-error').textContent = problem;
   dialog.querySelector('.explain').textContent = `${explain} ${PRO_INCLUDES}`;
   dialog.querySelector('.prices').replaceChildren(...prices());
-  dialog.querySelector('.fine').textContent = buy.length ? `Those are the full prices. ${isAdult(state.consent) ? '' : 'Ask your parent or guardian to buy it. '}You’ll get a key to paste in under “Pro key”.` : 'Pro isn’t on sale yet. If you were given a key, enter it now.';
+  dialog.querySelector('.fine').textContent = buy ? `Those are the full prices. ${isAdult(state.consent) ? '' : 'Ask your parent or guardian to buy it. '}Pay with the same email as your account.` : 'Pro isn’t on sale yet.';
   dialog.returnValue = '';
-  dialog.onclose = () => dialog.returnValue === 'key' && $('#open-settings').click();
+  dialog.onclose = () => dialog.returnValue === 'account' && go('account');
   dialog.showModal();
 }
 
@@ -406,10 +458,10 @@ function sentScreen() {
       h('dl', { className: 'facts' }, DOWNLOADS.map(([site, how]) => [h('dt', {}, site), h('dd', {}, how)])),
       h('p', { className: 'fine' }, 'It can take the site a few days to prepare. Menus change, so search the site’s help for “download your data” if yours looks different.'),
       h('h2', {}, 'Choose the file'),
-      !state.settings.key ? h('div', { className: 'consent', id: 'sent-pro' },
+      !state.account?.sent ? h('div', { className: 'consent', id: 'sent-pro' },
         h('p', {}, 'Checking your comments and DMs is part of Pro.'),
         h('ul', { className: 'prices' }, prices()),
-        h('div', { className: 'actions' }, h('button', { id: 'sent-key', className: 'primary', onclick: () => showPro('Comments and DMs are part of Pro', '') }, 'See what’s in Pro')))
+        h('div', { className: 'actions' }, h('button', { id: 'sent-buy', className: 'primary', onclick: () => showPro('Comments and DMs are part of Pro', '') }, 'See what’s in Pro')))
       : [
       h('div', { className: 'consent' }, h('label', { className: 'check' }, agree, h('span', {}, SENT))),
       h('p', { className: 'fine' }, 'Checking starts as soon as you choose, so set what to look for below first.'),
@@ -457,28 +509,48 @@ const phones = () => {
 };
 
 
+function go(view) {
+  state.view = view;
+  if (view === 'help') state.help = { path: [], problem: '' };
+  render();
+  scrollTo(0, 0);
+  if (['account', 'scan'].includes(view) && state.settings.token) refreshAccount().then((changed) => changed && draw(), () => {});
+}
+
 function render() {
-  const focused = document.activeElement?.id;
+  const { id: focused, selectionStart, selectionEnd } = document.activeElement ?? {};
   $('#platforms').replaceChildren(
     ...PLATFORMS.map((p) =>
       h('li', {}, h('button', {
         id: `nav-${p.id}`,
-        ...(p.id === state.platform && !state.showData && !state.showSent && { 'aria-current': 'page' }),
-        onclick: () => { state.platform = p.id; state.showData = false; state.showSent = false; render(); scrollTo(0, 0); },
+        ...(p.id === state.platform && state.view === 'scan' && { 'aria-current': 'page' }),
+        onclick: () => { state.platform = p.id; go('scan'); },
       }, icon(p.id), h('span', {}, p.name, h('small', {}, p.note)))),
     ),
     h('li', {}, h('button', {
       id: 'nav-sent',
-      ...(state.showSent && !state.showData && { 'aria-current': 'page' }),
-      onclick: () => { state.showData = false; state.showSent = true; render(); scrollTo(0, 0); },
+      ...(state.view === 'sent' && { 'aria-current': 'page' }),
+      onclick: () => go('sent'),
     }, icon('sent'), h('span', {}, 'Comments and DMs', h('small', {}, 'From your data download')))),
   );
   const platform = PLATFORMS.find((p) => p.id === state.platform);
   const scan = state.scans[platform.id];
   const busyHere = state.busy?.platform === platform.id;
-  const screen = !hasRequired(state.consent) ? welcome() : state.showData ? yourData() : state.showSent ? sentScreen() : scan.items.length || busyHere ? results(platform, scan) : setup(platform, scan);
+  const agreed = hasRequired(state.consent);
+  const screens = { sent: sentScreen, help: helpScreen, account: accountScreen, data: yourData, scan: () => (scan.items.length || busyHere ? results(platform, scan) : setup(platform, scan)) };
+  const screen = !agreed ? welcome() : state.settings.token || ['help', 'data'].includes(state.view) ? screens[state.view]() : signInScreen();
+  for (const id of ['help', 'account', 'data']) {
+    const button = $(`#nav-${id}`);
+    button.disabled = !agreed;
+    if (agreed && state.view === id) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
   $('#main').replaceChildren(...screen.flat().filter(Boolean));
-  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+  const again = focused && document.getElementById(focused);
+  if (again) {
+    again.focus({ preventScroll: true });
+    if (selectionStart != null) again.setSelectionRange(selectionStart, selectionEnd); // keeps the cursor in place
+  }
 }
 
 // Asked before anything is read. Nothing is ticked for the user, each thing is
@@ -518,9 +590,9 @@ function welcome() {
       h('p', { className: 'lede' }, 'Backscroll looks through your own public posts and reposts for things you may not want tied to your name. Here is what that involves.')), phones()),
     h('dl', { className: 'facts' },
       fact('What it reads', 'Captions, hashtags, transcripts, and words shown in videos and pictures you’ve posted or reposted. Not saves or likes. Comments and private messages only if you choose to give it a copy of your data.'),
-      fact('Where it goes', 'Nowhere. Everything is read on this computer, unless you later add a Pro key and separately agree to the Claude check. Comments and messages are never sent.'),
-      fact('What’s kept', 'Links, captions and what was flagged, in this browser, until you delete them.'),
-      fact('Passwords', 'Never asked for. Backscroll uses the accounts you’re already signed in to here.'),
+      fact('Where it goes', 'Nowhere. Everything is read on this computer, unless you later turn on the AI check, which asks you first. Comments and messages are never sent.'),
+      fact('What’s kept', 'In this browser, links, captions and what was flagged, until you delete them. On our server, your email, plan and credits.'),
+      fact('Passwords', 'We never ask for a social media password. Backscroll has its own account, with your email and a new password.'),
       fact('Cookies', 'None, and no tracking or ads.'),
       fact('The risk', 'Social networks’ terms restrict automated browsing. They could limit or suspend your account.')),
     h('p', {}, 'Read the full ', h('a', { href: 'terms.html', target: '_blank' }, 'terms of use'), ' and ', h('a', { href: 'privacy.html', target: '_blank' }, 'privacy notice'), '.'),
@@ -530,29 +602,13 @@ function welcome() {
   ];
 }
 
-let serverProblem = '';
-async function forgetKey() {
-  if (!confirm('Delete your Pro key and its record from the server? The key stops working for good. If you want a refund, ask for it first.')) return;
-  try {
-    await deleteKey(state.settings);
-    serverProblem = '';
-    state.settings.key = '';
-    delete state.consent.claude;
-    await save();
-  } catch (err) {
-    if (!(err instanceof ServerError)) throw err;
-    serverProblem = `${err.message} The key wasn’t deleted.`;
-  }
-  draw();
-}
-
 function yourData() {
   const { consent } = state;
   const when = (r) => new Date(r.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const download = async () => {
     await save();
     const { settings, ...rest } = await chrome.storage.local.get(null);
-    const data = { ...rest, settings: { ...settings, key: settings.key && '(hidden)' } };
+    const data = { ...rest, settings: { ...settings, token: settings.token && '(hidden)' }, account: state.account };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     h('a', { href: url, download: 'backscroll-data.json' }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -564,14 +620,14 @@ function yourData() {
   };
   return [
     hero(h('div', {}, h('h1', {}, 'Your data'),
-      h('p', { className: 'lede' }, 'Everything Backscroll knows is in this browser. It sets no cookies.'))),
+      h('p', { className: 'lede' }, 'Your results are only in this browser. Your email, plan and credits are on our server. There are no cookies.'))),
     h('h2', {}, 'What you agreed to'),
     h('dl', { className: 'facts' }, Object.values(consent).map((r) => [h('dt', {}, when(r)), h('dd', {}, r.text)])),
     h('div', { className: 'actions' },
       consent.claude && h('button', {
         id: 'withdraw-claude', className: 'quiet', disabled: !!state.busy,
-        onclick: () => { delete consent.claude; save(); render(); },
-      }, 'Stop sending words to Claude'),
+        onclick: () => { delete consent.claude; state.settings.depth = 0; save(); render(); },
+      }, 'Stop sending words to the AI'),
       consent.sent && h('button', {
         id: 'withdraw-sent', className: 'quiet', disabled: !!state.busy,
         onclick: () => { delete consent.sent; Object.assign(state.sent, { items: [], checked: 0, name: '', notice: '' }); save(); render(); },
@@ -580,9 +636,8 @@ function yourData() {
     h('h2', {}, 'Download or delete'),
     h('div', { className: 'actions' },
       h('button', { id: 'download', className: 'quiet', onclick: download }, 'Download my data'),
-      h('button', { id: 'delete', className: 'danger', disabled: !!state.busy, onclick: () => wipe(`Delete all your results, settings and agreements? This can’t be undone.${state.settings.key ? ' Your Pro key will still work, so save a copy of it first.' : ''}`) }, 'Delete my data'),
-      state.settings.key && h('button', { id: 'delete-key', className: 'quiet', disabled: !!state.busy, onclick: forgetKey }, 'Delete my Pro key from the server')),
-    serverProblem && h('p', { className: 'notice', role: 'alert' }, serverProblem),
+      h('button', { id: 'delete', className: 'danger', disabled: !!state.busy, onclick: () => wipe(`Delete all your results, settings and agreements? This can’t be undone. Your account stays, so you can sign in again.`) }, 'Delete my data')),
+    state.settings.token && h('p', { className: 'fine' }, 'To delete what’s on our server too, go to Account.'),
     h('p', {}, h('a', { href: 'terms.html', target: '_blank' }, 'Terms of use'), ' and ', h('a', { href: 'privacy.html', target: '_blank' }, 'privacy notice')),
   ];
 }
@@ -611,7 +666,7 @@ function lookFor() {
         draw();
       },
     });
-    return h('label', { className: `category${locked ? ' locked' : ''}` }, icon(c.id), h('span', {}, c.name, h('small', {}, locked ? 'Needs Pro and the Claude check' : c.hint)), box);
+    return h('label', { className: `category${locked ? ' locked' : ''}` }, icon(c.id), h('span', {}, c.name, h('small', {}, locked ? 'Needs the AI check' : c.hint)), box);
   };
   const watch = h('input', { id: 'watch', value: settings.watch, autocomplete: 'off', oninput: () => { settings.watch = watch.value; save(); } });
   return h('fieldset', {},
@@ -629,7 +684,43 @@ function lookFor() {
       h('small', {}, 'Names, schools, places or slang you don’t want tied to you. Separate them with commas. These never leave this browser.')));
 }
 
+/** What a scan at this depth would use: the plan's own checks first, then credits. */
+function costOf(platform, steps) {
+  const { checksLeft, credits, checkCost } = state.account;
+  const checks = Math.min(steps, checksLeft[platform.id]);
+  return { checks, credits: (steps - checks) * checkCost, enough: (steps - checks) * checkCost <= credits };
+}
+
+function depthPicker(platform) {
+  const { settings, consent, account } = state;
+  const adult = isAdult(consent);
+  const level = depth();
+  const slider = h('input', { type: 'range', id: 'depth', min: 0, max: DEPTHS.length - 1, step: 1, value: level, disabled: !adult || !!state.busy, 'aria-valuetext': DEPTHS[level].name, 'aria-describedby': 'depth-cost', oninput: () => { settings.depth = Number(slider.value); save(); draw(); } });
+  const cost = level && account ? costOf(platform, level) : null;
+  const uses = cost && [cost.checks && `${plural(cost.checks, 'check')} from your plan`, cost.credits && `${cost.credits} credits`].filter(Boolean).join(' and ');
+  const agree = h('input', { type: 'checkbox', id: 'agree-claude', checked: isCurrent(consent.claude), onchange: () => {
+    if (agree.checked) consent.claude = record(CLAUDE);
+    else delete consent.claude;
+    save();
+    draw();
+  } });
+  return h('div', { className: 'depth' },
+    h('label', { htmlFor: 'depth' }, 'Depth'),
+    slider,
+    h('div', { className: 'stops', 'aria-hidden': 'true' }, DEPTHS.map((d, i) => h('span', { className: i === level ? 'on' : '' }, d.name))),
+    h('p', {}, DEPTHS[level].about),
+    h('p', { className: 'price', id: 'depth-cost', 'aria-live': 'polite' },
+      !adult ? 'The AI check is for people 18 and over, so scans stay on this computer.'
+      : !level ? 'Free, however often you scan.'
+      : !cost ? 'Couldn’t load your credits. Check your connection.'
+      : `This scan uses ${uses}, even if nothing is found. You have ${account.checks ? `${plural(account.checksLeft[platform.id], 'check')} left for ${platform.name} this month and ` : ''}${account.credits.toLocaleString()} credits. It covers up to ${account.maxPosts.toLocaleString()} posts.`),
+    cost && !cost.enough && h('p', { className: 'notice', id: 'not-enough' }, 'That’s more than you have left. Choose less depth, or see ', h('button', { type: 'button', id: 'more-credits', className: 'link-button', onclick: () => go('account') }, 'your account'), ' for more.'),
+    level > 0 && h('label', { className: 'check' }, agree, h('span', {}, CLAUDE)));
+}
+
 function setup(platform, scan) {
+  // The AI check has to be agreed to and affordable. Word match always works.
+  const ready = !state.busy && enabledCategories().length > 0 && (!depth() || (claudeOn() && !!state.account && costOf(platform, depth()).enough));
   const username = h('input', { id: 'username', value: scan.username, placeholder: platform.placeholder, autocomplete: 'off', oninput: () => { scan.username = username.value; } });
   const links = h('textarea', { id: 'links', placeholder: `${platform.home}/…` });
   const complain = (text) => { scan.notice = text; draw(); };
@@ -641,13 +732,15 @@ function setup(platform, scan) {
   } });
 
   const scanLinks = (text) => {
+    if (!ready) return;
     const found = platform.parseLinks(text);
     if (!found.length) return complain(`No ${platform.name} links in there.`);
     scan.items = found.map(newItem);
+    scan.ai = null;
     scan.partial = false;
     resume(platform);
   };
-  const file = h('input', { type: 'file', id: 'file', accept: '.txt,.json', disabled: !!state.busy, onchange: async () => file.files[0] && scanLinks(await file.files[0].text()) });
+  const file = h('input', { type: 'file', id: 'file', accept: '.txt,.json', disabled: !ready, onchange: async () => file.files[0] && scanLinks(await file.files[0].text()) });
 
   return [
     hero(h('div', {}, h('h1', {}, platform.headline), h('p', { className: 'lede' }, platform.intro)), phones()),
@@ -655,6 +748,7 @@ function setup(platform, scan) {
       className: 'setup',
       onsubmit: (e) => {
         e.preventDefault();
+        if (!ready) return;
         const name = platform.cleanUsername(username.value);
         if (!name) return complain(`Enter your ${platform.name} name, like ${platform.placeholder}.`);
         scan.username = name;
@@ -663,7 +757,8 @@ function setup(platform, scan) {
     },
       h('div', { className: 'scan-box' },
         h('label', {}, `${platform.name} name`, username),
-        h('button', { className: 'primary', disabled: !!state.busy || !enabledCategories().length }, `Scan my ${platform.noun}s`)),
+        h('button', { className: 'primary', disabled: !ready }, `Scan my ${platform.noun}s`)),
+      depthPicker(platform),
       platform.canRemoveEvery && h('label', { className: 'check auto' }, auto, h('span', {}, `${platform.removeVerb} everything flagged as soon as the scan ends (Pro)`,
         h('small', {}, 'You won’t be asked to check them first, and some will be false alarms. Any that seem to criticise something are left for you.'))),
       scan.notice && h('p', { className: 'notice', role: 'alert' }, scan.notice),
@@ -672,9 +767,9 @@ function setup(platform, scan) {
         h('summary', {}, 'Use links instead'),
         h('label', {}, 'Paste links, or anything containing them', links),
         h('div', { className: 'actions' },
-          h('button', { type: 'button', className: 'quiet', disabled: !!state.busy, onclick: () => scanLinks(links.value) }, 'Scan these links')),
+          h('button', { type: 'button', className: 'quiet', disabled: !ready, onclick: () => scanLinks(links.value) }, 'Scan these links')),
         h('label', {}, 'Or choose a text or JSON file with links in it', file)),
-      h('p', { className: 'fine' }, `Backscroll never asks for your password. It opens a second tab and moves through ${platform.name} there. Chrome shows a “started debugging” bar while it works. ${platform.name}’s terms don’t allow automated browsing, so there is some risk to your account.`),
+      h('p', { className: 'fine' }, `Backscroll never asks for your ${platform.name} password. It opens a second tab and moves through ${platform.name} there. Chrome shows a “started debugging” bar while it works. ${platform.name}’s terms don’t allow automated browsing, so there is some risk to your account.`),
     ),
   ];
 }
@@ -728,9 +823,9 @@ function results(platform, scan) {
       busy && h('button', { id: 'stop', className: 'quiet', onclick: () => run?.abort() }, 'Stop'),
       !state.busy && left > 0 && h('button', { id: 'continue', className: 'primary', onclick: () => resume(platform) }, 'Continue'),
       !state.busy && !left && failed.length > 0 && h('button', { id: 'retry', className: 'quiet', onclick: () => resume(platform) }, `Try ${failed.length.toLocaleString()} unread again`),
-      !busy && h('button', { id: 'restart', className: 'quiet', onclick: () => { scan.items = []; scan.notice = ''; scan.partial = false; scan.auto = false; save(); draw(); } }, 'Start over')))),
+      !busy && h('button', { id: 'restart', className: 'quiet', onclick: () => { scan.items = []; scan.notice = ''; scan.partial = false; scan.auto = false; scan.ai = null; save(); draw(); } }, 'Start over')))),
     flagged.length > 0 && breakdown(flagged),
-    listed.some((i) => i.checkedBy === 'basic') && h('p', { className: 'fine' }, 'The basic check matches words, so expect some false alarms and some misses. The Claude check, which comes with Pro, reads for meaning.'),
+    listed.some((i) => i.checkedBy === 'basic') && h('p', { className: 'fine' }, 'Word match only sees words, so expect some false alarms and some misses. The AI check reads for meaning. Choose it with the depth slider before a scan.'),
     (flagged.length > 0 || (platform.canRemoveEvery && items.some((i) => !['removed', 'kept'].includes(i.status)))) && h('div', { className: 'toolbar' },
       h('span', { className: 'status' }, platform.remove ? `${chosen.length} of ${flagged.length} flagged selected` : `${flagged.length} flagged`),
       platform.remove
@@ -799,47 +894,149 @@ function card(platform, item) {
       : item.status === 'removed' && h('span', { className: 'status' }, platform.removedLabel)));
 }
 
-// ---------- settings ----------
+// ---------- account ----------
 
-$('#open-settings').onclick = () => {
-  const form = $('#settings form');
-  form.key.value = state.settings.key;
-  form.server.value = state.settings.server;
-  form.claude.checked = isCurrent(state.consent.claude);
-  form.querySelector('.check span').textContent = CLAUDE;
-  // Under 18, nothing they've written leaves the computer.
-  for (const el of form.querySelectorAll('.check, .check + .fine')) el.hidden = !isAdult(state.consent);
-  form.querySelector('.form-error').textContent = '';
-  $('#settings').showModal();
+const SIGN_IN = {
+  signup: { title: 'Make your account', lede: 'You get 300 free credits, enough for three AI checks. Scanning with word match is always free.', button: 'Sign up', password: 'Choose a password (at least 8 characters)' },
+  signin: { title: 'Sign in', lede: 'This is your Backscroll account, not a social media one.', button: 'Sign in', password: 'Password' },
+  reset: { title: 'Choose a new password', lede: 'We’ll email you a code to confirm it’s you.', button: 'Email me a code', password: 'New password (at least 8 characters)' },
+  code: { title: 'Check your email', button: 'Confirm' },
 };
-$('#settings form').onsubmit = async (e) => {
-  if (e.submitter?.value !== 'save') return;
-  e.preventDefault();
-  const form = e.target;
-  const next = { ...state.settings, key: form.key.value.trim(), server: form.server.value.trim() };
-  const complain = (text) => { form.querySelector('.form-error').textContent = text; };
-  if (next.key) {
-    if (!/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:|\/|$))/.test(next.server)) return complain('The server address has to start with https://');
+
+function signInScreen() {
+  const { signIn } = state;
+  const { title, lede, button, password } = SIGN_IN[signIn.mode];
+  const to = (mode) => () => { Object.assign(signIn, { mode, problem: '' }); render(); };
+  const email = h('input', { id: 'email', type: 'email', required: true, value: signIn.email, autocomplete: 'email', oninput: () => { signIn.email = email.value; } });
+  const secret = signIn.mode === 'code'
+    ? h('input', { id: 'code', inputMode: 'numeric', pattern: '\\d{6}', maxLength: 6, required: true, autocomplete: 'one-time-code' })
+    : h('input', { id: 'password', type: 'password', required: true, minLength: signIn.mode === 'signin' ? 1 : 8, autocomplete: signIn.mode === 'signin' ? 'current-password' : 'new-password' });
+  const send = h('button', { id: 'enter', className: 'primary' }, button);
+  const submit = async (event) => {
+    event.preventDefault();
+    send.disabled = true;
     try {
-      await getPlan(next);
+      const answer = await enter(state.settings, signIn.mode, { email: signIn.email, [signIn.mode === 'code' ? 'code' : 'password']: secret.value });
+      if (answer.verify) Object.assign(signIn, { mode: 'code', problem: '' });
+      else {
+        state.settings.token = answer.token;
+        state.signIn = { mode: 'signin', email: '', problem: '' };
+        await save();
+        await refreshAccount();
+      }
     } catch (err) {
-      return complain(err.message);
+      if (!(err instanceof ServerError)) throw err;
+      signIn.problem = err.message;
+      send.disabled = false;
+      const box = $('#sign-in-problem'); // changed in place, so what was typed stays
+      if (box) { box.textContent = err.message; box.hidden = false; return; }
     }
-  }
-  if (next.key && form.claude.checked && isAdult(state.consent)) {
-    if (!isCurrent(state.consent.claude)) state.consent.claude = record(CLAUDE);
-  } else delete state.consent.claude;
-  state.settings = next;
-  await save();
-  $('#settings').close();
-  draw();
-};
+    draw();
+  };
+  return [
+    hero(h('div', {}, h('h1', {}, title), h('p', { className: 'lede' }, lede ?? `If ${signIn.email} can be used, a 6-digit code is on its way there. It lasts 15 minutes.`)), phones()),
+    h('form', { className: 'consent sign-in', onsubmit: submit },
+      signIn.mode !== 'code' && h('label', {}, 'Email', email),
+      h('label', {}, password ?? 'Code', secret),
+      h('p', { className: 'notice', id: 'sign-in-problem', role: 'alert', hidden: !signIn.problem }, signIn.problem),
+      h('div', { className: 'actions' }, send,
+        signIn.mode !== 'signup' && h('button', { type: 'button', id: 'to-signup', className: 'quiet', onclick: to('signup') }, 'Make an account'),
+        signIn.mode !== 'signin' && h('button', { type: 'button', id: 'to-signin', className: 'quiet', onclick: to('signin') }, signIn.mode === 'code' ? 'Go back' : 'I have an account'),
+        signIn.mode === 'signin' && h('button', { type: 'button', id: 'to-reset', className: 'quiet', onclick: to('reset') }, 'Forgot your password?')),
+      h('p', { className: 'fine' }, 'Your email is used for your account, codes and refund replies. No marketing. Don’t reuse a social media password here.')),
+  ];
+}
 
-$('#open-data').onclick = () => {
-  state.showData = true;
-  render();
-  scrollTo(0, 0);
-};
+const PLAN_NAMES = { free: 'Free', monthly: 'Pro, monthly', lifetime: 'Pro, lifetime' };
+let accountProblem = '';
+function accountScreen() {
+  const { account } = state;
+  const out = async () => {
+    await signOut(state.settings).catch(() => {}); // signed out here either way
+    await leave();
+  };
+  const remove = async () => {
+    if (!confirm(`Delete your account from our server? Your plan and ${account?.credits ?? 0} credits go with it, and can’t come back. If you want a refund, ask under Help first.`)) return;
+    try {
+      await deleteAccount(state.settings);
+    } catch (err) {
+      if (!(err instanceof ServerError)) throw err;
+      accountProblem = `${err.message} Your account wasn’t deleted.`;
+      return draw();
+    }
+    accountProblem = '';
+    delete state.consent.claude;
+    await leave();
+  };
+  const row = (name, ...value) => [h('dt', {}, name), h('dd', {}, value)];
+  return [
+    hero(h('div', {}, h('h1', {}, 'Account'), account && h('p', { className: 'lede' }, account.email))),
+    !account && h('p', { className: 'notice' }, 'Couldn’t load your account. Check your connection, then open this page again.'),
+    account && h('dl', { className: 'facts', id: 'plan' },
+      row('Plan', PLAN_NAMES[account.plan], account.until && `, until ${new Date(account.until).toLocaleDateString([], { dateStyle: 'long' })}`),
+      account.checks > 0 && row('Checks left this month', PLATFORMS.map((p) => `${p.name} ${account.checksLeft[p.id]}`).join(', ')),
+      row('Credits', account.credits.toLocaleString(), ` (${account.checkCost} for each check${account.checks ? ', once your plan’s checks run out' : ''})`),
+      account.refunds.length > 0 && row('Refund', { open: 'Asked for. We’ll reply by email.', refunded: 'Paid back', declined: 'Declined' }[account.refunds.at(-1).status])),
+    account?.plan !== 'lifetime' && [h('h2', {}, 'Pro'), h('p', {}, PRO_INCLUDES), h('ul', { className: 'prices white' }, prices()),
+      !(BUY.monthly || BUY.lifetime) && h('p', { className: 'fine' }, 'Pro isn’t on sale yet.')],
+    h('h2', {}, 'More credits'),
+    isAdult(state.consent) ? h('p', {}, BUY.credits ? h('a', { href: BUY.credits, target: '_blank' }, 'Buy credits') : 'Credits aren’t on sale yet.') : h('p', {}, 'Credits are only for the AI check, which is for people 18 and over.'),
+    h('h2', {}, 'Leaving'),
+    h('div', { className: 'actions' },
+      h('button', { id: 'sign-out', className: 'quiet', disabled: !!state.busy, onclick: out }, 'Sign out'),
+      h('button', { id: 'delete-account', className: 'danger', disabled: !!state.busy, onclick: remove }, 'Delete my account')),
+    accountProblem && h('p', { className: 'notice', role: 'alert' }, accountProblem),
+    h('p', { className: 'fine' }, 'Results in this browser stay until you delete them under “Your data”.'),
+  ];
+}
+
+// ---------- help ----------
+
+function helpScreen() {
+  const { help, account } = state;
+  const open = (id) => () => {
+    help.path.push(id);
+    help.problem = '';
+    render();
+    const last = document.querySelector('.chat .turn:last-of-type');
+    last?.scrollIntoView({ block: 'nearest' });
+    last?.focus({ preventScroll: true });
+  };
+  const ask = async (reason) => {
+    try {
+      await askRefund(state.settings, reason);
+      await refreshAccount();
+      help.problem = '';
+    } catch (err) {
+      if (!(err instanceof ServerError)) throw err;
+      help.problem = err.message;
+    }
+    draw();
+  };
+  const last = help.path.at(-1);
+  const topic = TOPICS[last];
+  const asked = account?.refunds.some((r) => r.status === 'open');
+  const options = topic ? topic.next : START;
+  return [
+    hero(h('div', {}, h('h1', {}, 'Help'), h('p', { className: 'lede' }, 'Pick a question. The answers are written in advance, so this isn’t a person or an AI.'))),
+    h('div', { className: 'chat' },
+      h('p', { className: 'says' }, 'Hi. What do you need help with?'),
+      help.path.map((id) => h('div', { className: 'turn', tabIndex: -1 },
+        h('p', { className: 'asks' }, TOPICS[id].ask),
+        TOPICS[id].say.map((text) => h('p', { className: 'says' }, text)))),
+      topic?.refund && h('div', { className: 'says', id: 'refund-box' },
+        !state.settings.token ? 'Sign in to ask for a refund, so we know which payment it’s about.'
+        : asked ? h('p', { role: 'status' }, 'You’ve asked for a refund. We’ll reply by email.')
+        : [h('p', {}, `This sends us your email and the reason: “${topic.ask}”`), h('button', { id: 'send-refund', className: 'primary', onclick: () => ask(topic.refund) }, 'Ask for a refund')],
+        help.problem && h('p', { className: 'notice', role: 'alert' }, help.problem)),
+      h('div', { className: 'options', role: 'group', 'aria-label': 'Questions' },
+        options.map((id) => h('button', { id: `ask-${id}`, className: 'quiet', onclick: open(id) }, TOPICS[id].ask)),
+        topic && h('button', { id: 'ask-again', className: 'quiet', onclick: () => go('help') }, 'Ask about something else')),
+      help.path.length > 1 && h('p', { className: 'fine' }, 'Still stuck? Write to ', contact(), '.')),
+  ];
+}
+
+for (const id of ['help', 'account', 'data']) $(`#nav-${id}`).onclick = () => go(id);
 
 await closeLeftovers();
 const saved = await chrome.storage.local.get(['settings', 'consent', 'scans', 'sent']);
@@ -851,8 +1048,9 @@ for (const [id, scan] of Object.entries(saved.scans ?? {})) {
   scan.items = scan.items.map((i) => (i.status === 'reading' ? { ...i, status: 'waiting' } : i));
   Object.assign(state.scans[id], scan);
 }
+if (state.settings.token) await refreshAccount().catch(() => {}); // works offline too
 render();
-for (const [id, name] of [['open-settings', 'key'], ['open-data', 'data']]) document.getElementById(id).prepend(icon(name));
+for (const name of ['help', 'account', 'data']) $(`#nav-${name}`).prepend(icon(name));
 
 fillFooter($('footer'));
 $('#cookie-notice').hidden = !state.settings.cookieNotice;

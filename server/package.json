@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "key": "node make-key.js",
+    "account": "node admin.js",
     "test": "node --test"
   },
   "dependencies": {

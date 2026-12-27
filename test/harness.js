@@ -1,7 +1,7 @@
 // Loads the real extension in a real Chromium, with the sites' names pointed at sites.js.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -34,7 +34,23 @@ export async function serve(port = 0) {
   return { server, dir };
 }
 
-export async function start({ beforeConsent } = {}) {
+process.env.BACKSCROLL_DATA ??= join(mkdtempSync(join(tmpdir(), 'backscroll-')), 'accounts.json');
+const { makeServer } = await import('../server/server.js');
+const { setPlan } = await import('../server/accounts.js');
+export const EMAIL = 'me@example.com';
+
+export async function signUp(app) {
+  await app.locator('#email').fill(EMAIL);
+  await app.locator('#password').fill('correct horse');
+  await app.locator('#enter').click();
+  await app.locator('#username').waitFor();
+}
+
+/** Opens the app on its own copy of our server, agrees, and signs up. */
+export async function start({ beforeConsent, signUp: joins = true, check = () => assert.fail('nothing should be sent to Claude'), mail = null } = {}) {
+  rmSync(process.env.BACKSCROLL_DATA, { force: true }); // nobody has an account yet
+  const ours = makeServer({ check, mail, tries: 1000 });
+  await new Promise((r) => ours.listen(0, '127.0.0.1', r));
   const { server, dir } = await serve();
   const extension = fileURLToPath(new URL('../extension', import.meta.url));
   const browser = await chromium.launchPersistentContext(join(dir, 'profile'), {
@@ -57,28 +73,26 @@ export async function start({ beforeConsent } = {}) {
   const stop = async () => {
     await browser.close();
     server.close();
+    ours.close();
   };
+  await app.evaluate((server) => chrome.storage.local.set({ settings: { server } }), `http://127.0.0.1:${ours.address().port}`);
+  await app.reload();
   await beforeConsent?.(app);
   await app.locator('#cookie-ok').click();
   await app.locator('#age-adult').check();
   for (const box of await app.locator('.consent input[type=checkbox]:visible').all()) await box.check();
   await app.getByRole('button', { name: 'Agree and continue' }).click();
+  if (joins) await signUp(app);
   return { app, stop };
 }
 
-/** Saves a Pro key, checked by a real copy of our server. Returns a function that stops it. */
+/** Puts the account on a paid plan, and waits for the app to notice. */
 export async function goPro(app, plan = 'lifetime') {
-  process.env.BACKSCROLL_KEYS ??= join(mkdtempSync(join(tmpdir(), 'backscroll-')), 'keys.json');
-  const { makeServer } = await import('../server/server.js');
-  const { createKey } = await import('../server/keys.js');
-  const server = makeServer({ check: () => assert.fail('nothing should be sent to Claude') });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  await app.locator('#open-settings').click();
-  await app.locator('#settings [name=key]').fill(createKey(plan));
-  await app.locator('#settings [name=server]').fill(`http://127.0.0.1:${server.address().port}`);
-  await app.getByRole('button', { name: 'Save key' }).click();
-  await app.locator('#settings').waitFor({ state: 'hidden' });
-  return () => server.close();
+  setPlan(EMAIL, plan);
+  const back = await app.locator('.rail [aria-current=page]').getAttribute('id');
+  await app.locator('#nav-account').click();
+  await app.locator('#plan').getByText('Pro,').waitFor();
+  await app.locator(`#${back}`).click();
 }
 
 export async function scan(app, platform, name) {

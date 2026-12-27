@@ -80,7 +80,7 @@ test('comments and DMs: agreed to separately, and honest about what deleting doe
   await shot('sent-free');
   assert.equal(await app.locator('#sent-files').count(), 0, 'part of Pro');
   assert.match(await app.locator('#sent-pro').innerText(), /US\$5 a month[\s\S]*US\$20 once/, 'with the price up front');
-  t.after(await goPro(app));
+  await goPro(app);
   await shot('sent-setup');
   assert.equal(await app.locator('#sent-files').isDisabled(), true);
   await app.locator('#agree-sent').check();
@@ -99,7 +99,7 @@ test('comments and DMs: agreed to separately, and honest about what deleting doe
 
   const stored = JSON.stringify(await app.evaluate(() => chrome.storage.local.get('sent')));
   assert.doesNotMatch(stored, /so cute|I sell weed/, 'only flagged ones are kept');
-  await app.locator('#open-data').click();
+  await app.locator('#nav-data').click();
   await app.locator('#withdraw-sent').click();
   await app.locator('#withdraw-sent').waitFor({ state: 'detached' });
   assert.doesNotMatch(JSON.stringify(await app.evaluate(() => chrome.storage.local.get('sent'))), /weed/);

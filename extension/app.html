@@ -13,32 +13,17 @@
     <p class="brand"><img src="icons/128.png" alt="" width="34" height="34">Backscroll</p>
     <ul id="platforms"></ul>
     <div class="rail-foot">
-      <button id="open-settings">Pro key</button>
-      <button id="open-data">Your data</button>
+      <button id="nav-help">Help</button>
+      <button id="nav-account">Account</button>
+      <button id="nav-data">Your data</button>
     </div>
   </nav>
   <main id="main" tabindex="-1"></main>
   <footer class="foot"></footer>
   <section id="cookie-notice" aria-label="Cookies" hidden>
-    <p>Backscroll sets no cookies and doesn’t track you. It only saves what it needs to work in this browser, so there’s nothing to accept or refuse. <a href="cookies.html" target="_blank">Cookie policy</a></p>
+    <p>Backscroll sets no cookies and doesn’t track you. This browser only saves what the app needs to work, so there’s nothing to accept or refuse. <a href="cookies.html" target="_blank">Cookie policy</a></p>
     <button id="cookie-ok" class="quiet">OK</button>
   </section>
-
-  <dialog id="settings">
-    <form method="dialog">
-      <h2>Pro key</h2>
-      <p>Your key is checked with the Backscroll server. Pro also includes the Claude check, which judges meaning instead of matching words. It’s optional: leave the box empty and your words stay on this computer.</p>
-      <label>Key <input name="key" autocomplete="off" spellcheck="false" placeholder="bs_…"></label>
-      <label>Server <input name="server" type="url" placeholder="https://…"></label>
-      <label class="check"><input type="checkbox" name="claude"><span></span></label>
-      <p class="fine">Videos, pictures, links and your username aren’t sent. You can turn this off at any time. <a href="privacy.html" target="_blank">Privacy notice</a></p>
-      <p class="form-error" role="alert"></p>
-      <div class="actions">
-        <button value="cancel" class="quiet" formnovalidate>Cancel</button>
-        <button value="save" class="primary">Save key</button>
-      </div>
-    </form>
-  </dialog>
 
   <dialog id="confirm">
     <form method="dialog">
@@ -62,7 +47,7 @@
       <p class="fine"></p>
       <div class="actions">
         <button value="cancel" class="quiet">Close</button>
-        <button value="key" class="primary">Enter a Pro key</button>
+        <button value="account" class="primary">Go to my account</button>
       </div>
     </form>
   </dialog>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { goPro, results, scan, start } from './harness.js';
+import { goPro, results, scan, signUp, start } from './harness.js';
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
@@ -16,15 +16,29 @@ async function check(page, name) {
 }
 
 test('every screen passes the accessibility checks', { timeout: 60_000 }, async (t) => {
-  const { app, stop } = await start({ beforeConsent: (page) => check(page, 'welcome') });
+  const { app, stop } = await start({ beforeConsent: (page) => check(page, 'welcome'), signUp: false });
   t.after(stop);
+  await check(app, 'sign up');
+  await signUp(app);
   await check(app, 'setup');
   await app.locator('#nav-sent').click();
   await check(app, 'comments and DMs, free');
-  t.after(await goPro(app));
+  await goPro(app);
   await check(app, 'comments and DMs, Pro');
-  await app.locator('#open-data').click();
+  await app.locator('#nav-data').click();
   await check(app, 'your data');
+  await app.locator('#nav-account').click();
+  await check(app, 'account');
+  await app.locator('#nav-help').click();
+  await app.locator('#ask-refund').first().click();
+  await app.locator('#ask-broken').click();
+  await check(app, 'help');
+  await app.locator('#nav-tiktok').click();
+  await app.locator('#depth').fill('2');
+  await app.locator('#agree-claude').waitFor();
+  await check(app, 'depth');
+  await app.locator('#depth').fill('0');
+  await app.locator('#agree-claude').waitFor({ state: 'detached' });
   await scan(app, 'tiktok', 'me');
   await results(app);
   await app.getByRole('button', { name: 'Keep', exact: true }).first().click();

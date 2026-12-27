@@ -35,7 +35,9 @@ button:disabled { cursor: default; opacity: .5; }
 .document .foot { max-width: 928px; margin: 0 auto; }
 #cookie-notice { position: sticky; bottom: 0; z-index: 2; grid-column: 2; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px clamp(24px, 4.5vw, 64px); background: #fff; box-shadow: 0 -1px 0 #cfdfd7; }
 .ages legend { font-size: 20px; margin-bottom: 6px; }
-#sent-pro .prices li { background: #fff; }
+#sent-pro .prices li, .prices.white li { background: #fff; }
+.prices.white { max-width: 700px; }
+.sign-in { max-width: 460px; padding: 24px; border-radius: 16px; background: #fff; }
 .prices small { font-size: 14px; color: var(--ink-soft); }
 
 /* Platforms */
@@ -101,6 +103,29 @@ progress::-webkit-progress-value { background: var(--ackee); border-radius: 5px;
 .scan-box input { font-size: 19px; padding-block: 13px; }
 .scan-box .primary { font-size: 18px; padding: 15px 28px; }
 
+/* How deep to look: the scale fills with ackee as it goes further down. */
+.depth { display: grid; gap: 10px; max-width: 700px; }
+.depth > label:first-child { font: 700 26px Bricolage, sans-serif; }
+.depth input[type=range] { appearance: none; width: 100%; height: 28px; margin: 0; background: none; cursor: pointer; }
+.depth input[type=range]:disabled { cursor: default; opacity: .5; }
+.depth input::-webkit-slider-runnable-track { height: 14px; border-radius: 7px; background: linear-gradient(90deg, #cbdcd3, var(--leaf) 34%, #3b8069 67%, var(--bottle)); }
+.depth input::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; margin-top: -7px; border-radius: 50%; border: 4px solid var(--ink); background: var(--ackee); }
+.stops { display: flex; justify-content: space-between; font-size: 15px; color: var(--ink-soft); }
+.stops .on { font-weight: 700; color: var(--ink); }
+.depth .price { font-weight: 600; }
+.link-button { padding: 0; font-weight: 650; text-decoration: underline; }
+
+/* Help */
+.chat { display: grid; gap: 12px; max-width: 700px; }
+.chat .turn { display: grid; gap: 12px; }
+.chat .turn:focus { outline: none; box-shadow: none; }
+.says, .asks { width: fit-content; max-width: 58ch; padding: 12px 16px; border-radius: 16px; }
+.says { background: #fff; border-bottom-left-radius: 4px; }
+.asks { justify-self: end; background: var(--bottle); color: #fff; border-bottom-right-radius: 4px; }
+#refund-box { display: grid; gap: 12px; justify-items: start; }
+.options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.options .quiet { white-space: normal; text-align: left; }
+
 /* What came up */
 .breakdown { padding-top: 12px; }
 .breakdown ul { list-style: none; padding: 0; margin-top: 16px; display: grid; gap: 12px; max-width: 780px; }
@@ -126,7 +151,7 @@ main > * + * { margin-top: 24px; }
 .setup { display: grid; gap: 34px; max-width: 960px; }
 .hero + .setup { margin-top: 0; }
 label { font-weight: 600; }
-input:not([type=checkbox], [type=radio]), textarea { display: block; width: 100%; margin-top: 6px; padding: 11px 14px; font-weight: 400; background: #fff; border: 1.5px solid #66857a; border-radius: 10px; }
+input:not([type=checkbox], [type=radio], [type=range]), textarea { display: block; width: 100%; margin-top: 6px; padding: 11px 14px; font-weight: 400; background: #fff; border: 1.5px solid #66857a; border-radius: 10px; }
 textarea { min-height: 96px; resize: vertical; }
 details summary { cursor: pointer; font-weight: 600; width: fit-content; }
 details > * + * { margin-top: 12px; }

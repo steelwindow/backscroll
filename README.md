@@ -2,7 +2,7 @@
 
 Scans your reposts for harmful, illegal or embarrassing content that could cost you a job, a visa or a trip through customs, so you can take it down.
 
-Checks your own reposts and posts for things you wouldn't want tied to your name, and helps you take them down. It's a Chrome extension with a full-page app, plus an optional server for the paid Claude check.
+Checks your own reposts and posts for things you wouldn't want tied to your name, and helps you take them down. It's a Chrome extension with a full-page app, plus a small server for accounts and the AI check. **Nobody can sign up until that server is running**, see [Server](#server).
 
 ## Install
 
@@ -27,7 +27,7 @@ Taking things down one at a time is free. **UNREPOST ALL** is part of Pro (US$5 
 
 ## Comments and DMs
 
-Part of Pro. These come from the copy of your data each site lets you download, so nothing is automated inside your inbox. It asks for its own consent, keeps only what you wrote, and checks it on your computer with the word lists. It is never sent to Claude.
+Part of Pro. These come from the copy of your data each site lets you download, so nothing is automated inside your inbox. It asks for its own consent, keeps only what you wrote, and checks it on your computer with the word lists. It is never sent to the AI.
 
 | | Comments | Messages | Deleting a message for everyone |
 |---|---|---|---|
@@ -51,18 +51,38 @@ It borrows the layered approach of large-scale content scanning, but only on you
 
 1. **Collect** the words from every part of a post, on your computer.
 2. **Match** them against word lists and your own watch words.
-3. **Judge** context with Claude, if you have a key and agreed to it.
+3. **Judge** context with an AI (Claude), if you moved the depth slider past “Word match” and agreed to it.
 4. **You decide.** Nothing comes down unless you click, or ticked “Unrepost everything flagged as soon as the scan ends” before a Pro scan on TikTok or X. That option leaves posts that seem to criticise something.
 
 It never opens your inbox or email, and skips what other people sent you. Intercepting other people's private communications is an offence under Jamaica's Interception of Communications Act.
 
 ## Policies and good practice
 
-`CHECKLIST.md` lists each one, where it's handled, and what's still yours to do. Your business details go in `extension/src/business.js`.
+`CHECKLIST.md` lists each one, where it's handled, and what's still yours to do. Your contact email goes in `extension/src/business.js`.
 
 ## When a site changes
 
 Each site has one file in `extension/src/platforms`. If a scan suddenly finds nothing, the site has probably renamed something that file looks for.
+
+## Accounts, checks and credits
+
+| | Free | Pro, US$5 a month | Pro, US$20 once |
+|---|---|---|---|
+| Word match scans | Unlimited | Unlimited | Unlimited |
+| AI checks a month | None | 4 for each app | 4 for each app |
+| Credits to start with | 300, once per person | The same | The same |
+| UNREPOST ALL, comments and DMs, faster reading | | Yes | Yes |
+
+A check is one scan by the AI, up to 200 posts. It's used even if nothing is found, and given back if the AI couldn't look at anything. When the plan's checks run out, one check costs 100 credits. The depth slider sets how hard the AI thinks:
+
+| Depth | Checks | Claude effort | Posts per request |
+|---|---|---|---|
+| Word match | Free | Not used | |
+| Quick | 1 | Low | 10 |
+| Careful | 2 | Medium | 5 |
+| Deep | 3 | High | 3 |
+
+Plans, prices in credits and the 200-post limit are at the top of `server/accounts.js`.
 
 ## Server
 
@@ -70,20 +90,38 @@ Each site has one file in `extension/src/platforms`. If a scan suddenly finds no
 cd server
 npm install
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-npm run key monthly       # prints a Pro key that lasts 31 days
-npm run key lifetime      # prints a Pro key that never ends
-npm run key renew bs_...  # adds another 31 days
 npm start        # http://localhost:8787
 ```
 
-- Free and Pro read each post equally thoroughly. Pro reads six at once and can take everything down in one go. Plans are in `server/keys.js`.
-- Each Claude check costs you money every month, but a lifetime key is paid for once. Measure real costs before raising the allowance of 500.
+When it's online, put its https:// address in `SERVER` in `extension/src/business.js`. Behind a proxy, set `TRUST_PROXY=1` so that sign-in limits count each visitor separately.
+
+### Emailing codes
+
+Sign-up works without this, but nobody's email is checked, so anyone can invent addresses and collect free credits, and forgotten passwords can't be reset. Brevo's free plan sends up to 300 emails a day:
+
+1. Make an account at brevo.com, and add the address you'll send from under Senders.
+2. Create an API key.
+3. Start the server with `BREVO_API_KEY` and `MAIL_FROM` (the sender's address) set. Never put the key in the code.
+
+Brevo replaces free addresses like gmail.com with one of its own, which can look odd or land in spam. An address on your own domain fixes that. This hasn't been tried with a real Brevo account yet.
+
+### Looking after accounts
+
+```sh
+npm run account plan someone@example.com monthly     # adds 31 days. Or lifetime, or free
+npm run account credits someone@example.com 500
+npm run account refunds                              # who has asked, and why
+npm run account refund someone@example.com refunded  # or declined
+```
+
+- Taking payments isn't built, so plans and credits are added by hand for now. Once you have checkout pages, put their addresses in `BUY` in `extension/app.js`.
+- Each AI check costs you money every month, but a lifetime plan is paid for once. Measure real costs before selling it, and set a spending limit in the Claude Console.
 - It uses Claude Opus 5.6, which requires 30-day data retention at Anthropic. Set `BACKSCROLL_MODEL` to use another model.
-- The extension's code is public, so someone could change how many posts it reads at once, or unlock UNREPOST ALL. The Claude check is what the server really controls.
-- Taking payments isn't built. Keys are made by hand for now. Once you have checkout pages, put their addresses in `BUY` in `extension/app.js`.
+- The extension's code is public, so someone could skip the sign-in screen for word match, or unlock UNREPOST ALL. AI checks are what the server really controls.
 
 ## Before you charge anyone
 
+- Put your name, address and phone in `SELLER` in `extension/src/business.js`. Jamaica's Electronic Transactions Act (s.27) appears to require them once you sell, and buyers can cancel for 14 days if they're missing. It also gives buyers 7 days to cancel a service (s.28). Ask the attorney which address is enough, if you don't want to show your home.
 - Fill in the marked parts of `extension/terms.html` and `extension/privacy.html`, and have a Jamaican attorney review them.
 - Register with Jamaica's Office of the Information Commissioner, and appoint a data protection officer. The server handles sensitive personal data.
 - Put the server behind HTTPS. The extension refuses plain HTTP except on localhost.

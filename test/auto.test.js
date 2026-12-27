@@ -11,7 +11,7 @@ test('Pro can scan and unrepost in one go, without anyone watching', { timeout: 
   await app.locator('#pro').getByRole('button', { name: 'Close' }).click();
   await app.locator('#auto:not(:checked)').waitFor();
 
-  t.after(await goPro(app));
+  await goPro(app);
   await app.locator('#auto').click();
   await app.waitForFunction(async () => (await chrome.storage.local.get('scans')).scans.tiktok.auto);
   await scan(app, 'tiktok', 'me');
