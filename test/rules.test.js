@@ -30,3 +30,10 @@ test('ordinary posts are left alone', () => {
     assert.deepEqual(found(text), [], text);
   }
 });
+
+test('“may be criticising” is judged per segment, not from a stray word elsewhere', () => {
+  const [hit] = checkLocally([{ where: 'Caption', text: 'hitler was right' }, { where: 'Hashtags', text: '#toxic' }], ['hate']);
+  assert.equal(hit.critical, false, 'a #toxic tag elsewhere must not excuse a hateful caption');
+  const [warn] = checkLocally([{ where: 'Caption', text: 'stop drunk driving, it kills' }], ['driving']);
+  assert.equal(warn.critical, true, 'a warning in the same segment still counts');
+});

@@ -60,6 +60,16 @@ test('only the person’s own words are read, from each site’s files', async (
   assert.equal(yt.url, 'https://www.youtube.com/watch?v=v1&lc=c1');
   await assert.rejects(sentBy([file('a.json', {})], ''), /No comments or messages/);
   await assert.rejects(sentBy([file('a.zip', 'nope')], ''), /isn’t a complete zip/);
+
+  // A crafted CSV with an unterminated quoted field must not freeze the tab.
+  const nasty = 'Comment ID,Video ID,Comment create timestamp,Comment text\n"' + '""'.repeat(200_000);
+  const begin = Date.now();
+  await sentBy([file('comments.csv', nasty)], '').catch(() => {}); // may find nothing; must not hang
+  assert.ok(Date.now() - begin < 2000, `CSV parse took ${Date.now() - begin}ms`);
+
+  // A zip whose inner file expands past the cap is refused, not left to crash the tab.
+  const bomb = zip({ 'user_data_tiktok.json': 'A'.repeat(70 * 1024 * 1024) });
+  await assert.rejects(sentBy([new File([bomb], 'bomb.zip')], ''), /too big to open/);
 });
 
 test('comments and DMs: agreed to separately, and honest about what deleting does', { timeout: 60_000 }, async (t) => {

@@ -253,8 +253,6 @@ export function checkWatchWords(segments, watch) {
 
 /** Same result shape as the server: [{category, where, quote, critical}] */
 export function checkLocally(segments, enabled) {
-  const everything = segments.map((s) => s.text.toLowerCase()).join(' ');
-  const critical = CRITICISM.test(everything);
   const findings = [];
   for (const category of enabled) {
     for (const { where, text } of segments) {
@@ -266,7 +264,7 @@ export function checkLocally(segments, enabled) {
         if (tag) hit = Object.assign([tag], { index: lower.indexOf(tag) });
       }
       if (hit) {
-        findings.push({ category, where, quote: text.slice(hit.index, hit.index + hit[0].length), critical });
+        findings.push({ category, where, quote: text.slice(hit.index, hit.index + hit[0].length), critical: CRITICISM.test(lower) });
         break; // one piece of evidence per category is enough
       }
     }

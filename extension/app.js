@@ -40,6 +40,12 @@ const $ = (sel) => document.querySelector(sel);
 function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
+    // Never let a stored value turn into a javascript:/data: link. Relative
+    // links (policy pages) and the blob: export link stay allowed.
+    if (k === 'href' && typeof v === 'string') {
+      const scheme = v.trim().match(/^([a-z][a-z0-9+.-]*):/i);
+      if (scheme && !/^(https?|mailto|blob)$/i.test(scheme[1])) continue;
+    }
     if (k in el && k !== 'list') el[k] = v;
     else el.setAttribute(k, v);
   }

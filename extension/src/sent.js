@@ -3,6 +3,28 @@
 // are dropped here, before anything looks at the words.
 
 /** Picks files out of a zip without unpacking the rest of it. */
+// The most a single file inside a zip may expand to. A real data download's
+// files are well under this; anything larger is almost certainly a zip bomb.
+const MAX_UNPACKED = 64 * 1024 * 1024;
+
+async function readCapped(stream, name) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let out = '';
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_UNPACKED) {
+      await reader.cancel();
+      throw new Error(`${name} has a file in it that’s far too big to open here. Unzip it and choose the files inside.`);
+    }
+    out += decoder.decode(value, { stream: true });
+  }
+  return out + decoder.decode();
+}
+
 async function unzip(file, wanted) {
   const at = async (from, size) => new DataView(await file.slice(from, from + size).arrayBuffer());
   const tailFrom = Math.max(0, file.size - 65_557);
@@ -25,7 +47,7 @@ async function unzip(file, wanted) {
       const header = await at(from, 30);
       const body = from + 30 + header.getUint16(26, true) + header.getUint16(28, true);
       const bytes = file.slice(body, body + packed).stream();
-      found.push(await new Response(method ? bytes.pipeThrough(new DecompressionStream('deflate-raw')) : bytes).text());
+      found.push(await readCapped(method ? bytes.pipeThrough(new DecompressionStream('deflate-raw')) : bytes, file.name));
     }
     i += 46 + nameSize + list.getUint16(i + 30, true) + list.getUint16(i + 32, true);
   }
@@ -63,11 +85,26 @@ function commonest(chats) {
 
 /** Rows of a CSV file as objects, keyed by lower-case column name. */
 function csv(text) {
+  // A hand scanner, so a crafted file with unbalanced quotes can't make a
+  // regex backtrack and freeze the tab (CSV comes from an untrusted download).
   const rows = [[]];
-  for (const [, quoted, plain, end] of text.replace(/^\ufeff/, '').matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {
-    rows.at(-1).push(quoted?.replaceAll('""', '"') ?? plain);
-    if (end !== ',') rows.push([]);
+  let field = '';
+  let quoted = false;
+  for (let i = text.charCodeAt(0) === 0xfeff ? 1 : 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') field += c;
+      else if (text[i + 1] === '"') { field += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { rows.at(-1).push(field); field = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      rows.at(-1).push(field); field = '';
+      rows.push([]);
+    } else field += c;
   }
+  rows.at(-1).push(field);
   const [head, ...body] = rows;
   return body.filter((r) => r.length === head.length).map((r) => Object.fromEntries(r.map((v, i) => [head[i].trim().toLowerCase(), v])));
 }
@@ -147,8 +184,15 @@ function read(text) {
 export async function sentBy(files, name) {
   const texts = [];
   for (const file of files) {
-    if (/\.zip$/i.test(file.name)) texts.push(...(await unzip(file, WANTED)));
-    else texts.push(await file.text());
+    try {
+      if (/\.zip$/i.test(file.name)) texts.push(...(await unzip(file, WANTED)));
+      else texts.push(await file.text());
+    } catch (err) {
+      // Keep our own friendly messages; turn a raw parser error into one too.
+      throw err instanceof Error && /zip|too big|download/i.test(err.message)
+        ? err
+        : new Error(`${file.name} couldn’t be read. Choose the download exactly as the site gave it to you.`);
+    }
   }
   const parts = texts.map((text) => {
     try {
