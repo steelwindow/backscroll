@@ -9,10 +9,10 @@ test('nothing runs without consent, and the Claude check needs its own', { timeo
   const sent = [];
   const depths = [];
   const { app, stop } = await start({
-    check: async (items, categories, depth) => {
+    check: async (items, categories, { depth }) => {
       sent.push(...items);
       depths.push(depth);
-      return items.map((i) => (/cute dance/.test(JSON.stringify(i)) ? [{ category: 'other', where: 'Caption', quote: 'cute dance', critical: false }] : []));
+      return { cost: 0.001, results: items.map((i) => (/cute dance/.test(JSON.stringify(i)) ? [{ category: 'other', where: 'Caption', quote: 'cute dance', critical: false }] : [])) };
     },
     beforeConsent: async (page) => {
       await shot(page, 'consent');
@@ -49,7 +49,7 @@ test('nothing runs without consent, and the Claude check needs its own', { timeo
   await app.locator('#watch').fill('Kingston College, wait for it');
   assert.match(await app.locator('#depth-cost').innerText(), /^Free/, 'the slider starts on free');
   await app.locator('#depth').fill('2');
-  await app.getByText('This scan uses 200 credits, even if nothing is found. You have 300 credits.').waitFor();
+  await app.getByText('This scan uses 200 free credits, even if nothing is found. You have 300 free credits.').waitFor();
   const go = app.getByRole('button', { name: 'Scan my reposts' });
   await app.locator('#username').fill('me');
   assert.equal(await go.isDisabled(), true, 'the AI check is agreed to separately');

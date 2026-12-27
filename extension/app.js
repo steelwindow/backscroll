@@ -1,7 +1,7 @@
 import { Workspace, Stopped, closeLeftovers, sleep } from './src/browser.js';
 import { SERVER, contact, fillFooter } from './src/business.js';
 import { icon } from './src/icons.js';
-import { NeedsPerson, thumbnail } from './src/reader.js';
+import { NeedsPerson, checkAccount, thumbnail } from './src/reader.js';
 import tiktok from './src/platforms/tiktok.js';
 import instagram from './src/platforms/instagram.js';
 import x from './src/platforms/x.js';
@@ -26,8 +26,8 @@ const DEPTHS = [
   { name: 'Deep', batch: 3, about: 'The AI thinks hardest about each post, for irony, coded phrases and mixed messages. The slowest.' },
 ];
 const PRICE = {
-  monthly: ['US$5 a month', 'Covers 31 days. Doesn’t renew by itself.'],
-  lifetime: ['US$20 once', 'Works for as long as Backscroll runs.'],
+  monthly: ['US$5 a month', '4 AI checks. Covers 31 days. Doesn’t renew by itself.'],
+  lifetime: ['US$20 once', '20 AI checks in all, to use whenever you like. Everything else for as long as Backscroll runs.'],
 };
 // Checkout pages. Empty means that plan can't be bought yet, and the app says so.
 const BUY = { monthly: '', lifetime: '', credits: '' };
@@ -125,12 +125,19 @@ async function job(platform, kind, work) {
   return finished;
 }
 
+/** Opens a tab, and goes no further unless it's signed in as the account being scanned. */
+async function openOwn(platform, workspace, username) {
+  const tab = await workspace.openTab();
+  checkAccount(platform.name, await platform.account(tab), username);
+  return tab;
+}
+
 const find = async (platform, username) => {
   const finished = await job(platform, 'finding', async (workspace, scan) => {
     scan.items = [];
     scan.ai = null; // a new scan is a new check
     scan.partial = true; // until the whole list has been found
-    const tab = await workspace.openTab();
+    const tab = await openOwn(platform, workspace, username);
     const update = (list) => {
       scan.items = list.map(newItem);
       draw();
@@ -145,7 +152,8 @@ const find = async (platform, username) => {
 };
 
 const resume = async (platform) => {
-  if (await job(platform, 'reading', (workspace, scan) => readAll(platform, workspace, scan))) await autoRemove(platform);
+  if (await job(platform, 'reading', async (workspace, scan) =>
+    readAll(platform, workspace, scan, await openOwn(platform, workspace, scan.username)))) await autoRemove(platform);
 };
 
 /** Pro, and only if it was ticked before the scan. A stopped or broken scan never gets here. */
@@ -172,7 +180,7 @@ async function readAll(platform, workspace, scan, spareTab) {
     tabs = state.account.tabs;
     // Paid for once per scan. Carrying on with a stopped one costs nothing more.
     if (scan.ai === null && claudeOn()) {
-      const { scan: id, maxPosts } = await openScan(settings, platform.id, depth());
+      const { scan: id, maxPosts } = await openScan(settings, depth());
       scan.ai = { id, left: maxPosts, depth: depth(), asked: 0 };
       await save();
     }
@@ -359,7 +367,7 @@ async function hasPro(feature, title, explain) {
   }
 }
 
-const PRO_INCLUDES = 'Pro includes 4 AI checks a month for each app (18 and over only), taking everything down in one go, checking your comments and DMs, and reading up to six posts at once.';
+const PRO_INCLUDES = 'Pro includes a set number of AI checks (18 and over only), taking everything down in one go, checking your comments and DMs, and reading up to six posts at once.';
 const prices = () => Object.entries(PRICE).map(([plan, [price, small]]) =>
   h('li', {}, h('b', {}, price), h('small', {}, small), BUY[plan] && h('a', { href: BUY[plan], target: '_blank' }, 'Buy')));
 
@@ -684,20 +692,28 @@ function lookFor() {
       h('small', {}, 'Names, schools, places or slang you don’t want tied to you. Separate them with commas. These never leave this browser.')));
 }
 
-/** What a scan at this depth would use: the plan's own checks first, then credits. */
-function costOf(platform, steps) {
-  const { checksLeft, credits, checkCost } = state.account;
-  const checks = Math.min(steps, checksLeft[platform.id]);
-  return { checks, credits: (steps - checks) * checkCost, enough: (steps - checks) * checkCost <= credits };
+/** What a scan at this depth would use, in the same order as openScan in server/accounts.js. */
+function costOf(steps) {
+  const { account } = state;
+  const checks = Math.min(steps, account.checks);
+  const credits = (steps - checks) * account.checkCost;
+  const all = steps * account.checkCost;
+  if (credits > account.credits && all <= account.freeCredits) return { uses: `${all} free credits`, free: true, enough: true };
+  return { uses: [checks && plural(checks, 'check'), credits && `${credits} credits`].filter(Boolean).join(' and '), enough: credits <= account.credits };
 }
 
-function depthPicker(platform) {
+/** Like "4 checks and 300 free credits". */
+function youHave({ checks, credits, freeCredits }) {
+  const parts = [checks && plural(checks, 'check'), credits && `${credits.toLocaleString()} credits`, freeCredits && `${freeCredits} free credits`].filter(Boolean);
+  return parts.length ? new Intl.ListFormat('en-GB').format(parts) : 'no credits';
+}
+
+function depthPicker() {
   const { settings, consent, account } = state;
   const adult = isAdult(consent);
   const level = depth();
   const slider = h('input', { type: 'range', id: 'depth', min: 0, max: DEPTHS.length - 1, step: 1, value: level, disabled: !adult || !!state.busy, 'aria-valuetext': DEPTHS[level].name, 'aria-describedby': 'depth-cost', oninput: () => { settings.depth = Number(slider.value); save(); draw(); } });
-  const cost = level && account ? costOf(platform, level) : null;
-  const uses = cost && [cost.checks && `${plural(cost.checks, 'check')} from your plan`, cost.credits && `${cost.credits} credits`].filter(Boolean).join(' and ');
+  const cost = level && account ? costOf(level) : null;
   const agree = h('input', { type: 'checkbox', id: 'agree-claude', checked: isCurrent(consent.claude), onchange: () => {
     if (agree.checked) consent.claude = record(CLAUDE);
     else delete consent.claude;
@@ -713,16 +729,15 @@ function depthPicker(platform) {
       !adult ? 'The AI check is for people 18 and over, so scans stay on this computer.'
       : !level ? 'Free, however often you scan.'
       : !cost ? 'Couldn’t load your credits. Check your connection.'
-      : `This scan uses ${uses}, even if nothing is found. You have ${account.checks ? `${plural(account.checksLeft[platform.id], 'check')} left for ${platform.name} this month and ` : ''}${account.credits.toLocaleString()} credits. It covers up to ${account.maxPosts.toLocaleString()} posts.`),
+      : `This scan uses ${cost.uses}, even if nothing is found. You have ${youHave(account)}. It covers up to ${account.maxPosts.toLocaleString()} posts.${cost.free ? ' Free credits use a smaller AI than Pro and bought credits, so expect a few more mistakes.' : ''}`),
     cost && !cost.enough && h('p', { className: 'notice', id: 'not-enough' }, 'That’s more than you have left. Choose less depth, or see ', h('button', { type: 'button', id: 'more-credits', className: 'link-button', onclick: () => go('account') }, 'your account'), ' for more.'),
     level > 0 && h('label', { className: 'check' }, agree, h('span', {}, CLAUDE)));
 }
 
 function setup(platform, scan) {
   // The AI check has to be agreed to and affordable. Word match always works.
-  const ready = !state.busy && enabledCategories().length > 0 && (!depth() || (claudeOn() && !!state.account && costOf(platform, depth()).enough));
+  const ready = !state.busy && enabledCategories().length > 0 && (!depth() || (claudeOn() && !!state.account && costOf(depth()).enough));
   const username = h('input', { id: 'username', value: scan.username, placeholder: platform.placeholder, autocomplete: 'off', oninput: () => { scan.username = username.value; } });
-  const links = h('textarea', { id: 'links', placeholder: `${platform.home}/…` });
   const complain = (text) => { scan.notice = text; draw(); };
   // Deleting your own Reddit posts can't be undone, so that always gets a look first.
   const auto = h('input', { type: 'checkbox', id: 'auto', checked: !!scan.auto, onchange: async () => {
@@ -730,17 +745,6 @@ function setup(platform, scan) {
     save();
     draw();
   } });
-
-  const scanLinks = (text) => {
-    if (!ready) return;
-    const found = platform.parseLinks(text);
-    if (!found.length) return complain(`No ${platform.name} links in there.`);
-    scan.items = found.map(newItem);
-    scan.ai = null;
-    scan.partial = false;
-    resume(platform);
-  };
-  const file = h('input', { type: 'file', id: 'file', accept: '.txt,.json', disabled: !ready, onchange: async () => file.files[0] && scanLinks(await file.files[0].text()) });
 
   return [
     hero(h('div', {}, h('h1', {}, platform.headline), h('p', { className: 'lede' }, platform.intro)), phones()),
@@ -758,18 +762,12 @@ function setup(platform, scan) {
       h('div', { className: 'scan-box' },
         h('label', {}, `${platform.name} name`, username),
         h('button', { className: 'primary', disabled: !ready }, `Scan my ${platform.noun}s`)),
-      depthPicker(platform),
+      depthPicker(),
       platform.canRemoveEvery && h('label', { className: 'check auto' }, auto, h('span', {}, `${platform.removeVerb} everything flagged as soon as the scan ends (Pro)`,
         h('small', {}, 'You won’t be asked to check them first, and some will be false alarms. Any that seem to criticise something are left for you.'))),
       scan.notice && h('p', { className: 'notice', role: 'alert' }, scan.notice),
       lookFor(),
-      h('details', {},
-        h('summary', {}, 'Use links instead'),
-        h('label', {}, 'Paste links, or anything containing them', links),
-        h('div', { className: 'actions' },
-          h('button', { type: 'button', className: 'quiet', disabled: !ready, onclick: () => scanLinks(links.value) }, 'Scan these links')),
-        h('label', {}, 'Or choose a text or JSON file with links in it', file)),
-      h('p', { className: 'fine' }, `Backscroll never asks for your ${platform.name} password. It opens a second tab and moves through ${platform.name} there. Chrome shows a “started debugging” bar while it works. ${platform.name}’s terms don’t allow automated browsing, so there is some risk to your account.`),
+      h('p', { className: 'fine' }, `Sign in to ${platform.name} in this browser first. Backscroll only scans the account you’re signed in to. Backscroll never asks for your ${platform.name} password. It opens a second tab and moves through ${platform.name} there. Chrome shows a “started debugging” bar while it works. ${platform.name}’s terms don’t allow automated browsing, so there is some risk to your account.`),
     ),
   ];
 }
@@ -956,7 +954,7 @@ function accountScreen() {
     await leave();
   };
   const remove = async () => {
-    if (!confirm(`Delete your account from our server? Your plan and ${account?.credits ?? 0} credits go with it, and can’t come back. If you want a refund, ask under Help first.`)) return;
+    if (!confirm(`Delete your account from our server? Your plan, checks and credits go with it, and can’t come back. If you want a refund, ask under Help first.`)) return;
     try {
       await deleteAccount(state.settings);
     } catch (err) {
@@ -974,13 +972,13 @@ function accountScreen() {
     !account && h('p', { className: 'notice' }, 'Couldn’t load your account. Check your connection, then open this page again.'),
     account && h('dl', { className: 'facts', id: 'plan' },
       row('Plan', PLAN_NAMES[account.plan], account.until && `, until ${new Date(account.until).toLocaleDateString([], { dateStyle: 'long' })}`),
-      account.checks > 0 && row('Checks left this month', PLATFORMS.map((p) => `${p.name} ${account.checksLeft[p.id]}`).join(', ')),
-      row('Credits', account.credits.toLocaleString(), ` (${account.checkCost} for each check${account.checks ? ', once your plan’s checks run out' : ''})`),
+      account.plan !== 'free' && row(account.plan === 'monthly' ? 'Checks left until then' : 'Checks left', account.checks.toLocaleString()),
+      row('Credits', account.credits.toLocaleString(), account.freeCredits > 0 && `, and ${account.freeCredits} free ones`, ` (${account.checkCost} for each check)`),
       account.refunds.length > 0 && row('Refund', { open: 'Asked for. We’ll reply by email.', refunded: 'Paid back', declined: 'Declined' }[account.refunds.at(-1).status])),
     account?.plan !== 'lifetime' && [h('h2', {}, 'Pro'), h('p', {}, PRO_INCLUDES), h('ul', { className: 'prices white' }, prices()),
       !(BUY.monthly || BUY.lifetime) && h('p', { className: 'fine' }, 'Pro isn’t on sale yet.')],
     h('h2', {}, 'More credits'),
-    isAdult(state.consent) ? h('p', {}, BUY.credits ? h('a', { href: BUY.credits, target: '_blank' }, 'Buy credits') : 'Credits aren’t on sale yet.') : h('p', {}, 'Credits are only for the AI check, which is for people 18 and over.'),
+    isAdult(state.consent) ? h('p', {}, 'US$5 for 500 credits, which is five checks. ', BUY.credits ? h('a', { href: BUY.credits, target: '_blank' }, 'Buy credits') : 'Credits aren’t on sale yet.') : h('p', {}, 'Credits are only for the AI check, which is for people 18 and over.'),
     h('h2', {}, 'Leaving'),
     h('div', { className: 'actions' },
       h('button', { id: 'sign-out', className: 'quiet', disabled: !!state.busy, onclick: out }, 'Sign out'),

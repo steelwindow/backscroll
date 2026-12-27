@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { PLATFORMS } from './accounts.js';
 
 export const CATEGORIES = {
   hate: 'Racism and Nazism: praise, support or sympathetic jokes about Hitler, Nazism, white supremacy, or contempt for a race or nationality',
@@ -53,7 +52,7 @@ export const SignUpRequest = z.object({
   password: Password,
 });
 export const CodeRequest = z.object({ email: Email, code: z.string().trim().regex(/^\d{6}$/, 'The code is 6 digits.') });
-export const ScanRequest = z.object({ platform: z.enum(PLATFORMS), depth: z.number().int().min(1).max(3) });
+export const ScanRequest = z.object({ depth: z.number().int().min(1).max(3) });
 export const CancelRequest = z.object({ scan: z.string().max(64) });
 export const RefundRequest = z.object({ reason: z.enum(['broken', 'missing', 'twice', 'mind', 'law']) });
 

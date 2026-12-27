@@ -22,14 +22,14 @@ async function call(settings, path, body, method = body ? 'POST' : 'GET') {
 
 /** what: signup, signin, reset (each takes {email, password}) or code ({email, code}). → {token} or {verify: true} */
 export const enter = (settings, what, body) => call(settings, `/v1/${what}`, body);
-/** {email, plan, until, tabs, removeAll, sent, checks, checksLeft: {tiktok…}, credits, checkCost, maxPosts, refunds} */
+/** {email, plan, until, tabs, removeAll, sent, checks, credits, freeCredits, checkCost, maxPosts, refunds} */
 export const getAccount = (settings) => call(settings, '/v1/account');
 export const signOut = (settings) => call(settings, '/v1/signout', {});
 export const deleteAccount = (settings) => call(settings, '/v1/account', undefined, 'DELETE');
 export const askRefund = (settings, reason) => call(settings, '/v1/refund', { reason });
 
-/** Pays for one scan's AI check. → {scan, checks, credits, maxPosts} */
-export const openScan = (settings, platform, depth) => call(settings, '/v1/scan', { platform, depth });
+/** Pays for one scan's AI check. → {scan, maxPosts} */
+export const openScan = (settings, depth) => call(settings, '/v1/scan', { depth });
 /** Gives it back if nothing was checked. */
 export const cancelScan = (settings, scan) => call(settings, '/v1/cancel', { scan });
 

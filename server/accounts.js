@@ -8,20 +8,26 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-export const PLATFORMS = ['tiktok', 'instagram', 'x', 'youtube', 'reddit'];
+// ---------- money ----------
+// Each check has a cap on what the AI may cost, counted from the real bill. Every
+// price below is set so that even if every check hits its cap, the sale still
+// makes money after the payment company's fee. server.test.js proves the sums.
+export const CHECK_COST = 100; // credits
+export const CAP = 0.6; // US$ for one paid check
+export const FREE_CAP = 0.05; // US$ for one check paid with free credits, which uses a cheaper model
 export const FREE_CREDITS = 300;
-export const CHECK_COST = 100; // credits for one check when a plan's own checks have run out
-// One check covers this many posts; the rest of a longer scan gets the word check.
-// This is what stops one huge account costing more than its owner paid.
-export const MAX_POSTS = Number(process.env.BACKSCROLL_MAX_POSTS ?? 200);
+// Free credits stop for the month once they've cost you this much altogether.
+export const FREE_BUDGET = Number(process.env.BACKSCROLL_FREE_BUDGET ?? 5);
+export const MAX_POSTS = Number(process.env.BACKSCROLL_MAX_POSTS ?? 100); // for each scan
 
-// tabs = posts read at once. checks = AI checks a month, for each social network.
-const PRO = { tabs: 6, checks: 4, removeAll: true, sent: true };
+// checks = what one purchase adds. Monthly ones end with the month; lifetime ones never do.
+const PRO = { tabs: 6, removeAll: true, sent: true };
 export const PLANS = {
-  free: { tabs: 1, checks: 0, removeAll: false, sent: false },
-  monthly: { ...PRO, days: 31 }, // US$5 a month
-  lifetime: PRO, // US$20 once
+  free: { tabs: 1, removeAll: false, sent: false, checks: 0 },
+  monthly: { ...PRO, checks: 4, days: 31 },
+  lifetime: { ...PRO, checks: 20 },
 };
+export const PRICES = { monthly: { usd: 5, checks: PLANS.monthly.checks }, lifetime: { usd: 20, checks: PLANS.lifetime.checks }, credits: { usd: 5, checks: 5 } };
 
 const DAY = 86_400_000;
 const FILE = process.env.BACKSCROLL_DATA ?? fileURLToPath(new URL('./data/accounts.json', import.meta.url));
@@ -34,7 +40,7 @@ function load() {
   try {
     return JSON.parse(readFileSync(FILE, 'utf8'));
   } catch (err) {
-    if (err.code === 'ENOENT') return { accounts: {}, usedFree: {} };
+    if (err.code === 'ENOENT') return { accounts: {}, usedFree: {}, money: {} };
     throw err;
   }
 }
@@ -74,7 +80,7 @@ function newSession(account) {
 function giveFreeCredits(data, id) {
   if (Object.hasOwn(data.usedFree, id)) return;
   data.usedFree[id] = true;
-  data.accounts[id].credits += FREE_CREDITS;
+  data.accounts[id].freeCredits += FREE_CREDITS;
 }
 
 function newCode(account, pass) {
@@ -90,7 +96,7 @@ export async function signUp(email, password, verify) {
   const id = idFor(email);
   const old = get(data, id);
   if (old && (old.verified || !verify)) throw problem(409, 'There’s already an account with that email. Sign in instead.');
-  const account = (data.accounts[id] = old ?? { email: email.trim(), pass, plan: 'free', credits: 0, verified: false, used: {}, sessions: {}, scans: {}, refunds: [] });
+  const account = (data.accounts[id] = old ?? { email: email.trim(), pass, plan: 'free', checks: 0, credits: 0, freeCredits: 0, verified: false, sessions: {}, scans: {}, refunds: [] });
   const result = verify ? newCode(account, pass) : { token: newSession(account) };
   if (!verify) giveFreeCredits(data, id);
   save(data);
@@ -164,46 +170,80 @@ export function deleteAccount(id) {
 // ---------- plans, checks and credits ----------
 
 const planOf = (a) => (a.until && Date.parse(a.until) < Date.now() ? 'free' : a.plan);
-const usedOn = (a, platform) => (a.used.month === month() ? a.used[platform] ?? 0 : 0);
-const checksLeft = (a, platform) => Math.max(0, PLANS[planOf(a)].checks - usedOn(a, platform));
+const checksOf = (a) => (planOf(a) === a.plan ? a.checks : 0);
+const moneyOf = (data) => (data.money[month()] ??= { ai: 0, free: 0 });
 
 export function describe(id) {
   const a = load().accounts[id];
   const plan = planOf(a);
-  const { tabs, removeAll, sent, checks } = PLANS[plan];
+  const { tabs, removeAll, sent } = PLANS[plan];
   return {
-    email: a.email, verified: a.verified, plan, until: plan === 'monthly' ? a.until : undefined, tabs, removeAll, sent, checks,
-    checksLeft: Object.fromEntries(PLATFORMS.map((p) => [p, checksLeft(a, p)])),
-    credits: a.credits, checkCost: CHECK_COST, maxPosts: MAX_POSTS, refunds: a.refunds,
+    email: a.email, verified: a.verified, plan, until: plan === 'monthly' ? a.until : undefined, tabs, removeAll, sent,
+    checks: checksOf(a), credits: a.credits, freeCredits: a.freeCredits, checkCost: CHECK_COST, maxPosts: MAX_POSTS, refunds: a.refunds,
   };
 }
 
-/** Pays for one scan. Depth 1 to 3 costs that many checks: the plan's own first, then credits. */
-export function openScan(id, platform, depth) {
+/** Pays for one scan. Depth 1 to 3 costs that many checks: the plan's own, then bought credits. Free credits only pay for a whole scan. */
+export function openScan(id, depth) {
   const data = load();
   const a = data.accounts[id];
-  const checks = Math.min(depth, checksLeft(a, platform));
-  const credits = (depth - checks) * CHECK_COST;
-  if (credits > a.credits) throw problem(402, `That needs ${credits} credits and you have ${a.credits}.`);
-  a.credits -= credits;
-  if (a.used.month !== month()) a.used = { month: month() };
-  a.used[platform] = (a.used[platform] ?? 0) + checks;
+  const checks = Math.min(depth, checksOf(a));
+  const pay = { checks, credits: (depth - checks) * CHECK_COST, freeCredits: 0 };
+  const free = pay.credits > a.credits;
+  if (free) {
+    Object.assign(pay, { checks: 0, credits: 0, freeCredits: depth * CHECK_COST });
+    if (pay.freeCredits > a.freeCredits) throw problem(402, 'You don’t have enough checks or credits left for that depth.');
+    // Counts what's already been spent, and the most that open free scans could still spend.
+    const open = Object.values(data.accounts).flatMap((x) => Object.values(x.scans)).filter((s) => s.free);
+    const worst = moneyOf(data).free + open.reduce((sum, s) => sum + s.budget - s.spent, 0);
+    if (worst + depth * FREE_CAP > FREE_BUDGET) throw problem(503, 'This month’s free AI checks have all been used, across everyone. They start again on the 1st, and your free credits are still there.');
+  }
+  for (const [kind, n] of Object.entries(pay)) a[kind] -= n;
   const scan = randomBytes(12).toString('hex');
-  a.scans[scan] = { platform, depth, checks, credits, month: month(), at: Date.now(), posts: 0 };
+  a.scans[scan] = { depth, pay, free, budget: depth * (free ? FREE_CAP : CAP), spent: 0, at: Date.now(), posts: 0 };
   save(data);
-  return { scan, checks, credits, maxPosts: MAX_POSTS };
+  return { scan, maxPosts: MAX_POSTS };
 }
 
-/** Takes n posts from a scan that's been paid for (or gives them back, if n is negative). */
-export function usePosts(id, scan, n) {
-  const data = load();
-  const a = get(data, id);
+export function findScan(id, scan) {
+  const a = get(load(), id);
   const entry = a && Object.hasOwn(a.scans, scan) && a.scans[scan];
   if (!entry || entry.at < Date.now() - DAY) throw problem(410, 'This scan’s AI check has ended. A scan has to be finished within a day.');
-  if (entry.posts + n > MAX_POSTS) throw problem(402, `One check covers up to ${MAX_POSTS} posts.`);
+  return { depth: entry.depth, free: entry.free };
+}
+
+const held = new Map(); // scan → US$ set aside for requests that are out now
+
+/** Sets aside n posts and the most this request could cost. False means wait for the scan's other requests to finish first. */
+export function hold(id, scan, n, dollars) {
+  findScan(id, scan);
+  const data = load();
+  const entry = data.accounts[id].scans[scan];
+  const out = held.get(scan) ?? 0;
+  if (entry.posts + n > MAX_POSTS) throw problem(402, `One scan’s AI check covers up to ${MAX_POSTS} posts.`);
+  if (entry.spent + dollars > entry.budget) throw problem(402, 'This scan’s posts were long, so its AI check ran out early.');
+  if (entry.spent + out + dollars > entry.budget) return false;
   entry.posts += n;
+  held.set(scan, out + dollars);
   save(data);
-  return entry.depth;
+  return true;
+}
+
+/** Swaps what was set aside for what it really cost. Failed posts are given back. */
+export function settle(id, scan, n, dollars, cost, ok) {
+  const left = held.get(scan) - dollars;
+  if (left > 1e-9) held.set(scan, left);
+  else held.delete(scan);
+  const data = load();
+  const entry = get(data, id)?.scans[scan];
+  const money = moneyOf(data);
+  money.ai += cost;
+  if (entry?.free) money.free += cost;
+  if (entry) {
+    entry.spent += cost;
+    if (!ok) entry.posts -= n;
+  }
+  save(data);
 }
 
 /** Gives a check back, if nothing was looked at. */
@@ -212,8 +252,12 @@ export function cancelScan(id, scan) {
   const a = data.accounts[id];
   const entry = Object.hasOwn(a.scans, scan) && a.scans[scan];
   if (!entry || entry.posts > 0) return false;
-  a.credits += entry.credits;
-  if (a.used.month === entry.month) a.used[entry.platform] -= entry.checks;
+  if (entry.spent > 0) {
+    // Failures can cost you too, so someone causing them on purpose runs out of goes.
+    if (a.returned?.month !== month()) a.returned = { month: month(), n: 0 };
+    if (++a.returned.n > 3) return false;
+  }
+  for (const [kind, n] of Object.entries(entry.pay)) a[kind] += n;
   delete a.scans[scan];
   save(data);
   return true;
@@ -235,18 +279,23 @@ function byEmail(data, email) {
   return account;
 }
 
-/** Monthly adds 31 days, from the end of the current month if there's one running. */
+/** One purchase: monthly adds 31 days and 4 checks, lifetime adds 20 checks. */
 export function setPlan(email, plan) {
   if (!Object.hasOwn(PLANS, plan)) throw new Error(`Unknown plan "${plan}". Choose: ${Object.keys(PLANS).join(', ')}`);
   const data = load();
   const a = byEmail(data, email);
+  if (plan === 'monthly' && a.plan === 'lifetime') throw new Error('They already have lifetime. Add credits instead.');
   const from = planOf(a) === 'monthly' ? Date.parse(a.until) : Date.now();
+  a.checks = plan === 'free' ? 0 : checksOf(a) + PLANS[plan].checks;
   a.plan = plan;
   if (PLANS[plan].days) a.until = new Date(from + PLANS[plan].days * DAY).toISOString();
   else delete a.until;
   save(data);
   return a.until;
 }
+
+/** What the AI has cost each month, in US$. */
+export const spending = () => Object.entries(load().money).map(([when, m]) => ({ month: when, 'all AI checks': m.ai.toFixed(2), 'of that, free credits': m.free.toFixed(2) }));
 
 export function addCredits(email, n) {
   if (!Number.isInteger(n)) throw new Error('Say how many credits, as a whole number.');
@@ -258,7 +307,7 @@ export function addCredits(email, n) {
 }
 
 export const openRefunds = () =>
-  Object.values(load().accounts).flatMap((a) => a.refunds.filter((r) => r.status === 'open').map((r) => ({ email: a.email, plan: planOf(a), credits: a.credits, ...r })));
+  Object.values(load().accounts).flatMap((a) => a.refunds.filter((r) => r.status === 'open').map((r) => ({ email: a.email, plan: planOf(a), checks: a.checks, credits: a.credits, ...r })));
 
 export function closeRefund(email, status) {
   if (!['refunded', 'declined'].includes(status)) throw new Error('Choose refunded or declined.');

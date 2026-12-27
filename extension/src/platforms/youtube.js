@@ -16,6 +16,22 @@ const parsePlaylists = (text) =>
 const hrefs = (sel) => [...document.querySelectorAll(sel)].map((a) => a.href);
 const VIDEO_LINKS = '#contents a[href*="/watch?v="], #contents a[href*="/shorts/"]';
 
+// The account menu, opened with the picture at the top right, shows your @name.
+async function account(tab) {
+  await tab.goto('https://www.youtube.com/');
+  const signedIn = await tab.waitFor(() => {
+    const known = window.ytcfg?.get?.('LOGGED_IN');
+    return typeof known === 'boolean' ? { known } : null;
+  });
+  if (!signedIn) return null;
+  if (!signedIn.known) return { name: null };
+  const picture = await findSpot(tab, '#avatar-btn');
+  if (!picture) return null;
+  await tab.click(picture);
+  const name = await tab.waitFor(() => document.querySelector('ytd-active-account-header-renderer #channel-handle')?.textContent.trim().replace(/^@/, ''), [], 8000);
+  return name ? { name } : null;
+}
+
 async function list(tab, username, onProgress) {
   const all = new Map();
   const channel = `https://www.youtube.com/@${username}`;
@@ -85,7 +101,7 @@ export default {
   intro: 'YouTube has no reposts, so Backscroll checks your own videos and Shorts, plus everything in your public playlists. It reads titles, descriptions, tags, transcripts and words on screen.',
   placeholder: '@yourchannel',
   cleanUsername: usernameLike(/^[\p{L}\p{N}_.·-]{3,30}$/u),
-  parseLinks,
+  account,
   list,
   read,
   remove: null,

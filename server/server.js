@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { checkItems } from './check.js';
+import { checkItems, estimate } from './check.js';
 import * as accounts from './accounts.js';
 import { mail as brevo } from './mail.js';
 import { CancelRequest, CheckRequest, CodeRequest, RefundRequest, ResetRequest, ScanRequest, SignInRequest, SignUpRequest } from './schema.js';
@@ -48,8 +48,10 @@ async function read(req, schema) {
 /** mail: sends {to, code}. Null means email addresses aren't checked. */
 export function makeServer({ check = checkItems, mail = brevo, tries = 30 } = {}) {
   const limit = limiter();
-  // Behind a proxy every visitor has the proxy's address, so use the one it adds at the end.
-  const address = (req) => (process.env.TRUST_PROXY && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress;
+  // Behind a hosting company every visitor seems to come from its address, so
+  // this names the header it puts the real one in.
+  const header = process.env.CLIENT_IP_HEADER;
+  const address = (req) => (header && req.headers[header]) || req.socket.remoteAddress;
 
   /** Emails the code if there is one, and says what the app should do next. */
   async function deliver(result) {
@@ -90,21 +92,20 @@ export function makeServer({ check = checkItems, mail = brevo, tries = 30 } = {}
     'DELETE /v1/account': (req, id) => accounts.deleteAccount(id),
     'POST /v1/signout': (req, id, token) => accounts.signOut(id, token),
     'POST /v1/refund': async (req, id) => accounts.askRefund(id, (await read(req, RefundRequest)).reason),
-    'POST /v1/scan': async (req, id) => {
-      const { platform, depth } = await read(req, ScanRequest);
-      return accounts.openScan(id, platform, depth);
-    },
+    'POST /v1/scan': async (req, id) => accounts.openScan(id, (await read(req, ScanRequest)).depth),
     'POST /v1/cancel': async (req, id) => ({ returned: accounts.cancelScan(id, (await read(req, CancelRequest)).scan) }),
     'POST /v1/check': async (req, id) => {
       const { scan, items, categories } = await read(req, CheckRequest);
-      // Counted before the slow part, so parallel requests can't go over.
-      const depth = accounts.usePosts(id, scan, items.length);
+      const scanning = accounts.findScan(id, scan);
+      const most = estimate(items, categories, scanning);
+      // Set aside before the slow part, so parallel requests can't go over.
+      while (!accounts.hold(id, scan, items.length, most)) await new Promise((r) => setTimeout(r, 300));
       try {
-        return { results: await check(items, categories, depth) };
+        const { results, cost } = await check(items, categories, scanning);
+        accounts.settle(id, scan, items.length, most, cost, true);
+        return { results };
       } catch (err) {
-        try {
-          accounts.usePosts(id, scan, -items.length);
-        } catch { /* the account was deleted meanwhile */ }
+        accounts.settle(id, scan, items.length, most, err.cost ?? 0, false);
         // Never log request contents: they can reveal someone's politics or beliefs.
         console.error('check failed:', err.name, err.status ?? '', err.message);
         throw Object.assign(new Error('The AI check failed for some posts.'), { status: 502 });
@@ -126,6 +127,7 @@ export function makeServer({ check = checkItems, mail = brevo, tries = 30 } = {}
     try {
       if (req.method === 'OPTIONS') return send(204);
       const route = `${req.method} ${req.url}`;
+      if (route === 'GET /health') return send(200, {});
       if (Object.hasOwn(open, route)) {
         limit(`auth ${address(req)}`, tries, 15);
         return send(200, await open[route](req));

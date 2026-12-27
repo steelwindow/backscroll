@@ -13,6 +13,24 @@ function parseLinks(text) {
   return [...found.values()];
 }
 
+// Runs inside the page. Instagram sends the signed-in person's details with the
+// page. The menu's picture link to your own profile is the backup.
+function signedInAs() {
+  const scripts = [...document.scripts].map((s) => s.textContent);
+  const viewer = scripts.map((t) => t.match(/"PolarisViewer",\[\],\{"data":(null|\{[^{}]*?"username":"([\w.]+)")/)).find(Boolean);
+  if (viewer) return { name: viewer[2] ?? null };
+  if (document.querySelector('input[name="username"], input[name="email"], a[href^="/accounts/login"]')) return { name: null };
+  const names = new Set([...document.querySelectorAll('a[href]')]
+    .filter((a) => !a.closest('main') && a.querySelector('img'))
+    .map((a) => a.getAttribute('href').match(/^\/([\w.]+)\/$/)?.[1]).filter(Boolean));
+  return names.size === 1 ? { name: [...names][0] } : null;
+}
+
+async function account(tab) {
+  await tab.goto('https://www.instagram.com/');
+  return tab.waitFor(signedInAs);
+}
+
 async function list(tab, username, onProgress) {
   await tab.goto(`https://www.instagram.com/${username}/reposts/`);
   const links = 'a[href*="/p/"], a[href*="/reel/"]';
@@ -21,7 +39,7 @@ async function list(tab, username, onProgress) {
   // grid is the person's own posts. Those must not be listed as reposts.
   const onTab = await tab.run(() => location.pathname.includes('/reposts'));
   if (!ready || !onTab) {
-    throw new Error(`Couldn’t open the Reposts tab for @${username}. Sign in to Instagram in this browser first, or paste your links instead.`);
+    throw new Error(`Couldn’t open the Reposts tab for @${username}. Your account may not have one yet.`);
   }
   const collect = (sel) => [...document.querySelectorAll(sel)].map((a) => a.href);
   return scrollThrough(tab, collect, [links], parseLinks, onProgress);
@@ -82,7 +100,7 @@ export default {
   intro: 'Backscroll opens the Reposts tab on your profile and reads the caption, every slide, and the words shown in each reel. Instagram gives no transcripts, so speech in reels isn’t checked.',
   placeholder: '@yourname',
   cleanUsername: usernameLike(/^[\w.]{1,30}$/),
-  parseLinks,
+  account,
   list,
   read,
   remove: null,

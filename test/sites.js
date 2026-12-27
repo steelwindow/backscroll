@@ -12,8 +12,10 @@ const posts = {
   5: { kind: 'video', author: 'gone', desc: 'mewing tutorial #looksmaxxing', reposted: true, stuck: true },
 };
 export const log = [];
-// Who the stand-in TikTok and X think is signed in. null is nobody.
-export const account = { name: 'me' };
+// Who each stand-in site thinks is signed in. null is nobody.
+export const account = { tiktok: 'me', x: 'me', instagram: 'me', youtube: 'mychannel', reddit: 'myname' };
+// Pages opened, to prove nobody else's were.
+export const opened = [];
 
 export function tiktok(req) {
   const { pathname } = new URL(req.url, 'https://x');
@@ -27,6 +29,8 @@ export function tiktok(req) {
     if (!p.stuck) p.reposted = !p.reposted;
     return html('');
   }
+  const context = { 'webapp.app-context': account.tiktok ? { user: { uniqueId: account.tiktok } } : {} };
+  if (pathname === '/') return html(`<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({ __DEFAULT_SCOPE__: context })}</script>`);
   if (pathname === '/@me') {
     // Tiles arrive in two loads, and only after the tab is clicked.
     return html(`<a href="/@me/video/99">my own post</a><button data-e2e="repost-tab">Reposts</button><div id=g></div><div style="height:2000px"></div><script>
@@ -39,7 +43,7 @@ export function tiktok(req) {
   const m = pathname.match(/^\/@\w+\/video\/(\d)$/);
   if (m) {
     const p = posts[m[1]];
-    const data = { __DEFAULT_SCOPE__: { 'webapp.app-context': account.name ? { user: { uniqueId: account.name } } : {}, 'webapp.video-detail': { itemInfo: { itemStruct: {
+    const data = { __DEFAULT_SCOPE__: { ...context, 'webapp.video-detail': { itemInfo: { itemStruct: {
       id: m[1], desc: p.desc, textExtra: [], stickersOnItem: [],
       video: { cover: 'https://www.tiktok.com/slide.png', subtitleInfos: m[1] === '1' ? [{ LanguageCodeName: 'eng-US', Url: 'https://www.tiktok.com/sub.vtt' }] : [] },
       ...(p.slide && { imagePost: { images: [{ imageURL: { urlList: ['https://www.tiktok.com/slide.png'] } }] } }),
@@ -47,7 +51,7 @@ export function tiktok(req) {
     return html(`<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify(data)}</script>
       ${p.slide ? '' : `<video src="/${p.video ? 'video' : 'clean'}.webm" autoplay muted width=360 height=640></video>`}
       <button data-e2e="share-icon">Share</button><div id=menu></div><script>
-      document.querySelector('button').onclick=()=>{menu.innerHTML='<div data-e2e="${m[1] === '2' ? 'video-share-repost' : 'share-repost'}"><div tabindex=0><p>${p.reposted && account.name === 'me' ? 'Remove repost' : 'Repost'}</p></div></div>';
+      document.querySelector('button').onclick=()=>{menu.innerHTML='<div data-e2e="${m[1] === '2' ? 'video-share-repost' : 'share-repost'}"><div tabindex=0><p>${p.reposted && account.tiktok === 'me' ? 'Remove repost' : 'Repost'}</p></div></div>';
       menu.firstChild.onclick=()=>fetch('/toggle/${m[1]}')}</script>`);
   }
   return { type: 'text/plain', body: 'ok' };
@@ -68,17 +72,22 @@ export function x(req) {
     <a href="/${p.by}/status/${id}"><time>1h</time></a><div data-testid="tweetText">${p.text}</div>
     ${p.photo ? '<div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/slide.png" width=100></div>' : ''}
     <button data-testid="${p.on ? 'unretweet' : 'retweet'}">Repost</button></article>`;
+  const me = account.x ? `<a data-testid="AppTabBar_Profile_Link" href="/${account.x}">Profile</a>` : '<a href="/login">Log in</a>';
+  if (pathname === '/home') return html(me);
   if (pathname === '/me') {
     return html(article(10, { by: 'me', text: 'my own post about hitler' }) + Object.entries(xPosts).map(([id, p]) => article(id, p, 'You reposted')).join(''));
   }
   const m = pathname.match(/status\/(\d+)$/);
-  if (m) return html('<a data-testid="AppTabBar_Profile_Link" href="/me">Profile</a>' + article(m[1], xPosts[m[1]]) + article(99, { by: 'reply', text: 'reply: women are awful', on: true }) + `<div id=menu></div><script>
+  if (m) return html(me + article(m[1], xPosts[m[1]]) + article(99, { by: 'reply', text: 'reply: women are awful', on: true }) + `<div id=menu></div><script>
     document.querySelector('[data-testid=unretweet]').onclick=()=>{menu.innerHTML='<button data-testid="unretweetConfirm">Undo repost</button>';menu.firstChild.onclick=()=>fetch('/undo/${m[1]}')}</script>`);
   return { type: 'text/plain', body: 'ok' };
 }
 
 export function instagram(req) {
   const { pathname } = new URL(req.url, 'https://x');
+  if (pathname === '/') return html(!account.instagram ? '<input name="username">'
+    : account.instagram === 'noreposts' ? '<nav><a href="/noreposts/"><img src="https://scontent.cdninstagram.com/blank.png"></a></nav><main><a href="/afriend/"><img src="https://scontent.cdninstagram.com/blank.png"></a></main>'
+    : `<script type="application/json">{"define":[["PolarisViewer",[],{"data":{"id":"1","username":"${account.instagram}"},"id":"1"},9]]}</script>`);
   if (pathname === '/me/reposts/') return html('<main><a href="/trips/p/AAA/">x</a><a href="/edits/reel/BBB/">x</a><a href="/calm/p/CCC/">x</a></main>');
   if (pathname === '/noreposts/reposts/') return html('<script>history.replaceState(0,0,"/noreposts/")</script><main><a href="/noreposts/p/OWN/">my own post</a></main>');
   const head = (who, text) => `<meta property="og:description" content='3 likes, 1 comments - ${who} on May 1, 2026: "${text}". '>`;
@@ -96,6 +105,8 @@ export function instagram(req) {
 
 export function youtube(req) {
   const { pathname, searchParams } = new URL(req.url, 'https://x');
+  if (pathname === '/') return html(`<script>window.ytcfg={get:()=>${!!account.youtube}}</script><button id="avatar-btn">o</button><div id=menu></div><script>
+    document.querySelector('button').onclick=()=>{menu.innerHTML='<ytd-active-account-header-renderer><span id="channel-handle">@${account.youtube}</span></ytd-active-account-header-renderer>'}</script>`);
   if (pathname === '/subs') return { type: 'text/vtt', body: 'WEBVTT\n\n00:00.000 --> 00:02.000\nyou should vote for the pnp\n' };
   if (pathname === '/@mychannel/videos') return html('<div id=contents><a href="/watch?v=aaaaaaaaaaa">x</a></div>');
   if (pathname === '/@mychannel/shorts') return html('<div id=contents></div>');
@@ -124,6 +135,7 @@ export function reddit(req) {
   const { pathname, searchParams } = new URL(req.url, 'https://x');
   const listing = (posts, after = null) => ({ type: 'application/json', body: JSON.stringify({ data: { after, children: posts.map((data) => ({ kind: data.name.slice(0, 2), data })) } }) });
   const { t3_aa, t3_bb, t1_cc } = redditPosts;
+  if (pathname === '/api/me.json') return { type: 'application/json', body: JSON.stringify(account.reddit ? { kind: 't2', data: { name: account.reddit } } : {}) };
   if (pathname === '/user/myname/submitted.json') return searchParams.get('after') ? listing([t3_bb]) : listing([t3_aa], 't3_aa');
   if (pathname === '/user/myname/comments.json') return listing([t1_cc]);
   if (pathname === '/api/info.json') return listing([redditPosts[searchParams.get('id')]]);

@@ -11,7 +11,7 @@ test('sign up with an emailed code, spend credits, get help, and ask for a refun
   const { app, stop } = await start({
     signUp: false,
     mail: async (m) => { inbox.push(m); },
-    check: async (items) => { if (down) throw new Error('down'); return items.map(() => []); },
+    check: async (items) => { if (down) throw new Error('down'); return { cost: 0.001, results: items.map(() => []) }; },
   });
   t.after(stop);
   assert.equal(await app.locator('#username').count(), 0, 'nothing works before signing up');
@@ -38,20 +38,20 @@ test('sign up with an emailed code, spend credits, get help, and ask for a refun
   assert.match((await results(app)).gone, /Looksmaxxing/);
   await app.getByText('Those got word match instead').waitFor();
   await app.locator('#restart').click();
-  await app.getByText('You have 300 credits').waitFor();
+  await app.getByText('You have 300 free credits').waitFor();
 
   down = false;
   await scan(app, 'tiktok', 'me');
   await results(app);
   await app.getByRole('heading', { name: 'Nothing flagged' }).waitFor();
   await app.locator('#restart').click();
-  await app.getByText('You have 200 credits').waitFor();
+  await app.getByText('You have 200 free credits').waitFor();
 
   await app.locator('#depth').fill('3');
   await app.locator('#not-enough').waitFor();
   assert.equal(await app.getByRole('button', { name: 'Scan my reposts' }).isDisabled(), true);
   await goPro(app, 'monthly');
-  await app.getByText('This scan uses 3 checks from your plan').waitFor();
+  await app.getByText('This scan uses 3 checks, even if nothing is found. You have 4 checks and 200 free credits.').waitFor();
   await shot(app, 'depth-pro');
   await app.locator('#nav-account').click();
   await shot(app, 'account');

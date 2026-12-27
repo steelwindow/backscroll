@@ -5,15 +5,6 @@ import { sleep } from '../browser.js';
 
 const HOME = 'https://old.reddit.com';
 
-function parseLinks(text) {
-  const found = new Map();
-  for (const [, post, comment] of text.matchAll(/reddit\.com\/r\/\w+\/comments\/(\w+)(?:\/[^/\s"'?]*(?:\/(\w+))?)?/g)) {
-    const id = comment ? `t1_${comment}` : `t3_${post}`;
-    found.set(id, { id, author: '', kind: comment ? 'comment' : 'post', url: `${HOME}/comments/${post}${comment ? `/_/${comment}` : ''}` });
-  }
-  return [...found.values()];
-}
-
 async function getJson(tab, path) {
   const { status, body } = await tab.run(async (p) => {
     const res = await fetch(p, { credentials: 'include' });
@@ -31,6 +22,13 @@ const toItem = ({ kind, data }) => ({
   kind: kind === 't1' ? 'comment' : 'post',
   url: HOME + data.permalink,
 });
+
+async function account(tab) {
+  await tab.goto(`${HOME}/`); // so there's somewhere to sign in, if that's needed
+  await tab.waitFor(() => document.readyState !== 'loading');
+  const { data } = await getJson(tab, '/api/me.json');
+  return { name: data?.name ?? null };
+}
 
 async function list(tab, username, onProgress) {
   const all = [];
@@ -98,7 +96,7 @@ export default {
   intro: 'Backscroll reads your posts, crossposts and comments, and the words in any pictures. It’s mostly text, so this is the quickest one. Words inside Reddit videos aren’t read. Reddit only shows about your latest 1,000 of each.',
   placeholder: 'u/yourname',
   cleanUsername: usernameLike(/^[\w-]{3,20}$/),
-  parseLinks,
+  account,
   list,
   read,
   remove,

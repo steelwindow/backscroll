@@ -6,13 +6,14 @@ import { after, before, test } from 'node:test';
 
 process.env.BACKSCROLL_DATA = join(mkdtempSync(join(tmpdir(), 'backscroll-')), 'accounts.json');
 const { makeServer } = await import('./server.js');
-const { addCredits, closeRefund, openRefunds, setPlan, MAX_POSTS } = await import('./accounts.js');
-const { toResults } = await import('./check.js');
+const { addCredits, closeRefund, openRefunds, setPlan, spending, CAP, FREE_BUDGET, FREE_CAP, MAX_POSTS, PRICES } = await import('./accounts.js');
+const { costOf, estimate, toResults } = await import('./check.js');
 
 const item = { segments: [{ where: 'Caption', text: 'hello' }] };
 const inbox = [];
-const depths = [];
+const scans = [];
 let fail = false;
+let cost = 0.001;
 const servers = [];
 const listen = async (options) => {
   const server = makeServer({ tries: 1000, ...options });
@@ -28,10 +29,11 @@ const listen = async (options) => {
 let call; // email is checked
 let plain; // email isn't set up
 before(async () => {
-  const check = async (items, categories, depth) => {
-    depths.push(depth);
-    if (fail) throw new Error('down');
-    return items.map(() => []);
+  const check = async (items, categories, scan) => {
+    scans.push(scan);
+    await new Promise((r) => setTimeout(r, 60));
+    if (fail) throw Object.assign(new Error('down'), { cost: fail.cost });
+    return { cost, results: items.map(() => []) };
   };
   call = await listen({ check, mail: async (m) => { inbox.push(m); } });
   plain = await listen({ check, mail: null });
@@ -50,7 +52,7 @@ test('sign-up needs the emailed code, and gives 300 credits once', async () => {
   assert.equal(to, email);
   assert.equal((await call('POST /v1/code', { email, code: code === '000000' ? '111111' : '000000' })).status, 400);
   const { token } = (await call('POST /v1/code', { email, code })).body;
-  assert.equal((await account(token)).credits, 300);
+  assert.equal((await account(token)).freeCredits, 300);
   assert.equal((await call('POST /v1/code', { email, code })).status, 400, 'a code works once');
   assert.equal((await call('POST /v1/signup', { email: 'annb+again@gmail.com', password })).status, 409, 'same inbox, same account');
   assert.ok((await call('POST /v1/signin', { email, password })).body.token);
@@ -60,7 +62,7 @@ test('sign-up needs the emailed code, and gives 300 credits once', async () => {
   assert.doesNotMatch(readFileSync(process.env.BACKSCROLL_DATA, 'utf8'), /Ann\.B/i, 'the address is gone');
   await call('POST /v1/signup', { email, password });
   const again = (await call('POST /v1/code', { email, code: inbox.at(-1).code })).body.token;
-  assert.equal((await account(again)).credits, 0, 'no second lot of free credits');
+  assert.equal((await account(again)).freeCredits, 0, 'no second lot of free credits');
 });
 
 test('a code stops working after five wrong guesses', async () => {
@@ -87,7 +89,7 @@ test('resetting a password needs the code, signs out other devices, and never sa
 
 test('without email set up, sign-up works but can’t take over an account', async () => {
   const token = await join_('first@example.com');
-  assert.deepEqual([(await account(token)).verified, (await account(token)).credits], [false, 300]);
+  assert.deepEqual([(await account(token)).verified, (await account(token)).freeCredits], [false, 300]);
   assert.equal((await plain('POST /v1/signup', { email: 'first@example.com', password: 'something else' })).status, 409);
   assert.equal((await plain('POST /v1/reset', { email: 'first@example.com', password })).status, 503);
   await plain('POST /v1/signout', {}, token);
@@ -104,71 +106,136 @@ test('bad sign-ups are refused, and too many tries are stopped', async () => {
   assert.equal((await strict('POST /v1/signin', { email: 'a@example.com', password })).status, 429);
 });
 
-test('free: each depth costs 100 credits more, and it stops when they run out', async () => {
-  const token = await join_('free@example.com');
-  const one = await plain('POST /v1/scan', { platform: 'tiktok', depth: 1 }, token);
-  assert.deepEqual([one.body.credits, one.body.checks], [100, 0]);
-  assert.equal((await plain('POST /v1/scan', { platform: 'tiktok', depth: 3 }, token)).status, 402);
-  assert.equal((await account(token)).credits, 200, 'a refused scan costs nothing');
-  const two = await plain('POST /v1/scan', { platform: 'x', depth: 2 }, token);
-  assert.equal((await account(token)).credits, 0);
-  await plain('POST /v1/check', { scan: two.body.scan, categories: ['hate'], items: [item] }, token);
-  assert.equal(depths.at(-1), 2);
-  assert.equal((await plain('POST /v1/scan', { platform: 'x', depth: 4 }, token)).status, 400);
+const scan_ = (depth, token) => plain('POST /v1/scan', { depth }, token);
+const ask = (scan, token, n = 1) => plain('POST /v1/check', { scan, categories: ['hate'], items: Array(n).fill(item) }, token);
+
+test('every sale makes money, even if every check costs its cap', () => {
+  // The dearest fees found: about 29% of US$5 and 17% of US$20.
+  const kept = { 5: 3.55, 20: 16.62 };
+  for (const [name, { usd, checks }] of Object.entries(PRICES)) assert.ok(kept[usd] - checks * CAP > 0.5, name);
+  assert.ok(3 * FREE_CAP < 0.151, 'what one new free account can cost');
 });
 
-test('paid plans: 4 checks a month for each app, then credits', async (t) => {
-  for (const plan of ['monthly', 'lifetime']) {
-    const email = `${plan}@example.com`;
-    const token = await join_(email);
-    setPlan(email, plan);
-    assert.equal((await plain('POST /v1/scan', { platform: 'tiktok', depth: 3 }, token)).body.checks, 3);
-    const mixed = (await plain('POST /v1/scan', { platform: 'tiktok', depth: 3 }, token)).body;
-    assert.deepEqual([mixed.checks, mixed.credits], [1, 200], 'the last check, then credits');
-    assert.deepEqual((await account(token)).checksLeft, { tiktok: 0, instagram: 4, x: 4, youtube: 4, reddit: 4 });
-  }
-  assert.equal(addCredits('monthly@example.com', 500), 600);
-  const token = (await plain('POST /v1/signin', { email: 'monthly@example.com', password })).body.token;
-  const life = (await plain('POST /v1/signin', { email: 'lifetime@example.com', password })).body.token;
-  const later = Date.now() + 40 * 86_400_000;
+test('free: each depth costs 100 credits more, uses the cheaper AI, and stops when they run out', async () => {
+  const token = await join_('free@example.com');
+  assert.equal((await scan_(1, token)).status, 200);
+  assert.equal((await account(token)).freeCredits, 200);
+  assert.equal((await scan_(3, token)).status, 402);
+  assert.equal((await account(token)).freeCredits, 200, 'a refused scan costs nothing');
+  const { scan } = (await scan_(2, token)).body;
+  assert.equal((await account(token)).freeCredits, 0);
+  await ask(scan, token);
+  assert.deepEqual(scans.at(-1), { depth: 2, free: true });
+  assert.equal((await scan_(4, token)).status, 400);
+});
+
+test('paid: a set number of checks for each purchase, then bought credits', async (t) => {
+  const email = 'paid@example.com';
+  const token = await join_(email);
+  setPlan(email, 'monthly');
+  const { scan } = (await scan_(3, token)).body;
+  await ask(scan, token);
+  assert.deepEqual(scans.at(-1), { depth: 3, free: false });
+  assert.equal((await account(token)).checks, 1);
+  addCredits(email, 500);
+  await scan_(3, token);
+  assert.deepEqual([(await account(token)).checks, (await account(token)).credits, (await account(token)).freeCredits], [0, 300, 300], 'the last check, then bought credits');
+  setPlan(email, 'monthly');
+  assert.equal((await account(token)).checks, 4, 'renewing adds four');
+
+  const life = await join_('life@example.com');
+  setPlan('life@example.com', 'lifetime');
+  assert.equal((await account(life)).checks, 20);
+  assert.throws(() => setPlan('life@example.com', 'monthly'), /already have lifetime/);
+
+  const later = Date.now() + 80 * 86_400_000;
   t.mock.method(Date, 'now', () => later);
   const ended = await account(token);
-  assert.deepEqual([ended.plan, ended.removeAll, ended.credits], ['free', false, 600], 'bought credits outlast the plan');
-  assert.equal((await account(life)).plan, 'lifetime');
-  addCredits('monthly@example.com', 0);
+  assert.deepEqual([ended.plan, ended.removeAll, ended.checks, ended.credits], ['free', false, 0, 300], 'bought credits outlast the plan');
+  assert.equal((await account(life)).checks, 20, 'lifetime checks don’t run out, and don’t refill');
+  setPlan(email, 'monthly');
+  assert.equal((await account(token)).checks, 4, 'old checks don’t come back');
   assert.doesNotMatch(readFileSync(process.env.BACKSCROLL_DATA, 'utf8'), /"depth"/, 'details of old scans are gone after a day');
-  setPlan('monthly@example.com', 'monthly');
-  assert.equal((await account(token)).plan, 'monthly');
+});
+
+test('a check never costs more than its cap', async () => {
+  const email = 'long@example.com';
+  const token = await join_(email);
+  setPlan(email, 'monthly');
+  const before = Number(spending()[0]['all AI checks']);
+  const { scan } = (await scan_(1, token)).body;
+  cost = 0.1; // each request really costs this much
+  const answers = [];
+  for (let i = 0; i < 9; i++) answers.push((await ask(scan, token, 10)).status);
+  cost = 0.001;
+  const good = answers.filter((s) => s === 200).length;
+  assert.ok(good >= 4 && good * 0.1 <= CAP, `${good} went through`);
+  assert.equal(answers.at(-1), 402);
+  assert.ok(Number(spending()[0]['all AI checks']) - before <= CAP + 0.01);
+});
+
+test('free credits stop for everyone once they’ve cost the month’s budget', async () => {
+  const opened = [];
+  for (let i = 0; opened.at(-1)?.status !== 503 && i < 60; i++) opened.push(await scan_(3, await join_(`many${i}@example.com`)));
+  assert.equal(opened.at(-1).status, 503);
+  assert.ok((opened.length - 1) * 3 * FREE_CAP <= FREE_BUDGET);
+  const email = 'payer@example.com';
+  const token = await join_(email);
+  setPlan(email, 'monthly');
+  assert.equal((await scan_(1, token)).status, 200, 'paying customers aren’t affected');
 });
 
 test('a check comes back if nothing was looked at, but not otherwise', async () => {
-  const token = await join_('back@example.com');
-  const open = async () => (await plain('POST /v1/scan', { platform: 'reddit', depth: 1 }, token)).body.scan;
-  let scan = await open();
-  fail = true;
-  assert.equal((await plain('POST /v1/check', { scan, categories: ['hate'], items: [item] }, token)).status, 502);
+  const email = 'back@example.com';
+  const token = await join_(email);
+  setPlan(email, 'monthly');
+  const cancel = async (scan) => (await plain('POST /v1/cancel', { scan }, token)).body.returned;
+  let { scan } = (await scan_(1, token)).body;
+  fail = {};
+  assert.equal((await ask(scan, token)).status, 502);
+  assert.equal(await cancel(scan), true);
+  assert.equal(await cancel(scan), false, 'only once');
+  assert.equal((await account(token)).checks, 4);
+  // Failures that cost money are only given back three times a month.
+  fail = { cost: 0.01 };
+  const back = [];
+  for (let i = 0; i < 4; i++) {
+    ({ scan } = (await scan_(1, token)).body);
+    await ask(scan, token);
+    back.push(await cancel(scan));
+  }
   fail = false;
-  assert.equal((await plain('POST /v1/cancel', { scan }, token)).body.returned, true);
-  assert.equal((await plain('POST /v1/cancel', { scan }, token)).body.returned, false, 'only once');
-  assert.equal((await account(token)).credits, 300);
-  scan = await open();
+  assert.deepEqual(back, [true, true, true, false]);
   // Cancelling while a check is running must not make it free.
-  const [, cancelled] = await Promise.all([plain('POST /v1/check', { scan, categories: ['hate'], items: [item] }, token), new Promise((r) => setTimeout(r, 30)).then(() => plain('POST /v1/cancel', { scan }, token))]);
-  assert.equal(cancelled.body.returned, false);
-  assert.equal((await account(token)).credits, 200);
+  ({ scan } = (await scan_(1, token)).body);
+  const running = ask(scan, token);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(await cancel(scan), false);
+  assert.equal((await running).status, 200);
+  assert.equal((await account(token)).checks, 2);
 });
 
 test('nobody can overspend, go past the post limit, or use someone else’s scan', async () => {
-  const token = await join_('greedy@example.com');
-  const opened = await Promise.all(Array.from({ length: 12 }, () => plain('POST /v1/scan', { platform: 'tiktok', depth: 1 }, token)));
-  assert.equal(opened.filter((r) => r.status === 200).length, 3);
-  assert.equal((await account(token)).credits, 0);
+  const email = 'greedy@example.com';
+  const token = await join_(email);
+  setPlan(email, 'monthly');
+  const opened = await Promise.all(Array.from({ length: 12 }, () => scan_(3, token)));
+  assert.equal(opened.filter((r) => r.status === 200).length, 1);
   const { scan } = opened.find((r) => r.status === 200).body;
-  const checks = await Promise.all(Array.from({ length: MAX_POSTS / 10 + 5 }, () => plain('POST /v1/check', { scan, categories: ['hate'], items: Array(10).fill(item) }, token)));
-  assert.equal(checks.filter((r) => r.status === 200).length, MAX_POSTS / 10);
+  let done = 0;
+  for (let i = 0; i < MAX_POSTS / 10 + 3; i++) done += (await ask(scan, token, 10)).status === 200;
+  assert.equal(done, MAX_POSTS / 10);
   const other = await join_('other@example.com');
-  for (const id of [scan, '__proto__', 'nope']) assert.equal((await plain('POST /v1/check', { scan: id, categories: ['hate'], items: [item] }, other)).status, 410);
+  for (const id of [scan, '__proto__', 'nope']) assert.equal((await ask(id, other)).status, 410);
   assert.equal((await plain('POST /v1/check', { scan, categories: ['nonsense'], items: [item] }, token)).status, 400);
+});
+
+test('costs are counted from the bill, including a model that declined first', () => {
+  assert.equal(costOf({ model: 'claude-opus-5-6', usage: { input_tokens: 1e6, output_tokens: 1e6 } }), 24);
+  assert.equal(costOf({ model: 'claude-opus-4-8', usage: { input_tokens: 1, output_tokens: 1, iterations: [
+    { model: 'claude-opus-5-6', input_tokens: 1e6, output_tokens: 0 }, { model: 'claude-opus-4-8', input_tokens: 1e6, output_tokens: 1e6 }] } }), 34);
+  assert.ok(estimate([item], ['hate'], { depth: 1, free: true }) < FREE_CAP / 10);
+  assert.ok(estimate(Array(10).fill(item), ['hate'], { depth: 1, free: false }) < CAP / 4);
 });
 
 test('refunds are asked for by picking a reason, one at a time', async () => {

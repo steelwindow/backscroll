@@ -13,7 +13,7 @@ function parseLinks(text) {
 async function list(tab, username, onProgress) {
   await tab.goto(`https://x.com/${username}`);
   if (!(await findSpot(tab, 'article[data-testid="tweet"]'))) {
-    throw new Error(`Couldn’t see any posts on @${username}. Sign in to X in this browser first, or paste your links instead.`);
+    throw new Error(`Couldn’t see any posts on @${username}. Try again in a minute.`);
   }
   // Posts with a "reposted" line above them. X drops posts from the page as
   // you scroll past, which is why they are collected on the way down.
@@ -60,7 +60,12 @@ async function read(tab, item, ocr) {
 function signedInAs() {
   const link = document.querySelector('[data-testid="AppTabBar_Profile_Link"]');
   if (link) return { name: new URL(link.href).pathname.slice(1) };
-  return document.querySelector('[data-testid="loginButton"], [data-testid="login"], a[href="/login"]') ? { name: null } : null;
+  return document.querySelector('[data-testid="loginButton"], [data-testid="login"], a[href="/login"]') || location.pathname.startsWith('/i/flow/login') ? { name: null } : null;
+}
+
+async function account(tab) {
+  await tab.goto('https://x.com/home');
+  return tab.waitFor(signedInAs);
 }
 
 async function remove(tab, item, username) {
@@ -93,7 +98,7 @@ export default {
   intro: 'Backscroll scrolls down your profile, picks out the reposts, and reads each post, any post it quotes, and the words in its pictures and videos.',
   placeholder: '@yourname',
   cleanUsername: usernameLike(/^\w{1,15}$/),
-  parseLinks,
+  account,
   list,
   read,
   remove,

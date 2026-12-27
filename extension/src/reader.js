@@ -5,12 +5,12 @@ import { sleep, Stopped } from './browser.js';
 /** The site wants a person. We never try to get past these; the user does it. */
 export class NeedsPerson extends Error {}
 
-/** Stops before anything is clicked unless the right account is signed in. */
+/** Backscroll only works on the account that's signed in. account: {name}, null name = signed out, null = couldn't tell. */
 export function checkAccount(site, account, username) {
-  if (!account) throw new Error(`Couldn’t tell which ${site} account is signed in, so nothing was clicked.`);
+  if (!account) throw new Error(`Couldn’t tell which ${site} account is signed in, so Backscroll stopped.`);
   if (!account.name) throw new NeedsPerson(`You’re not signed in to ${site} in this browser.`);
-  if (username && account.name.toLowerCase() !== username.toLowerCase()) {
-    throw new NeedsPerson(`This browser is signed in to ${site} as @${account.name}, but you scanned @${username}.`);
+  if (account.name.toLowerCase() !== username?.toLowerCase()) {
+    throw new NeedsPerson(`This browser is signed in to ${site} as @${account.name}, not @${username}. Backscroll only works on the account you’re signed in to.`);
   }
 }
 

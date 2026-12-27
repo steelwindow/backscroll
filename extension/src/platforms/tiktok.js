@@ -38,7 +38,7 @@ async function list(tab, username, onProgress) {
   const spot = await findSpot(tab, SELECTORS.repostTab);
   if (!spot) {
     await checkForCaptcha(tab);
-    throw new Error(`No Reposts tab on @${username}. Check the spelling, or paste your links instead.`);
+    throw new Error(`No Reposts tab on @${username}. Check that it isn’t hidden in TikTok’s privacy settings.`);
   }
   await tab.click(spot);
   await sleep(1200);
@@ -124,6 +124,13 @@ function signedInAs() {
   return context ? { name: context.user?.uniqueId ?? null } : null;
 }
 
+async function account(tab) {
+  await tab.goto('https://www.tiktok.com/?lang=en');
+  const found = await tab.waitFor(signedInAs);
+  await checkForCaptcha(tab);
+  return found;
+}
+
 async function openShareMenu(tab) {
   const share = await findSpot(tab, SELECTORS.shareButton, 15_000);
   await checkForCaptcha(tab);
@@ -168,7 +175,7 @@ export default {
   intro: 'Backscroll goes through your TikTok reposts one by one and reads the captions, hashtags, speech transcripts and the words inside the videos and slideshows. You decide what comes down.',
   placeholder: '@yourname',
   cleanUsername: usernameLike(/^[\w.]{2,24}$/),
-  parseLinks,
+  account,
   list,
   read,
   remove,

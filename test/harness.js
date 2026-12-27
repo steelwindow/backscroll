@@ -18,6 +18,7 @@ export async function serve(port = 0) {
     '-keyout', join(dir, 'k'), '-out', join(dir, 'c')], { stdio: 'ignore' });
   const server = createServer({ key: readFileSync(join(dir, 'k')), cert: readFileSync(join(dir, 'c')) }, (req, res) => {
     const name = req.headers.host.replace(/:\d+$/, '').split('.').slice(-2)[0];
+    sites.opened.push(name + req.url);
     const { type, body } = (sites[name] ?? sites.media)(req);
     // Video seeking needs byte ranges.
     const range = req.headers.range?.match(/bytes=(\d+)-(\d*)/);

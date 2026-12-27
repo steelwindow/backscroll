@@ -1,0 +1,30 @@
+# Sets up the server on Render. See "Putting it online" in README.md.
+services:
+  - type: web
+    name: backscroll
+    runtime: node
+    plan: starter # the cheapest one that can have a disk
+    region: virginia
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeployTrigger: "off" # new code goes live only when you press Deploy
+    disk:
+      name: accounts
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: BACKSCROLL_DATA
+        value: /var/data/accounts.json
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      # Render asks you for these. Never write them here.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false

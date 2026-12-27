@@ -32,7 +32,7 @@ test('TikTok: scan, review, unrepost', { timeout: 90_000 }, async (t) => {
 
   // Signed out or on another account, TikTok shows a plain "Repost" on everything.
   for (const [name, says] of [[null, 'You’re not signed in to TikTok'], ['someoneelse', 'signed in to TikTok as @someoneelse']]) {
-    account.name = name;
+    account.tiktok = name;
     await app.locator('#remove-1').click();
     await app.locator('#confirm .danger').click();
     await app.getByText(says).waitFor({ timeout: 10_000 });
@@ -40,7 +40,7 @@ test('TikTok: scan, review, unrepost', { timeout: 90_000 }, async (t) => {
     // The tab is left open for the person to sign in.
     await app.context().pages().find((p) => p.url().includes('tiktok.com')).close();
   }
-  account.name = 'me';
+  account.tiktok = 'me';
   assert.deepEqual(log, []);
 
   await app.locator('#remove-all').click();
