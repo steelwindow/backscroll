@@ -5,6 +5,8 @@ const PATHS = {
   x: '<path d="M5 5l14 14M19 5L5 19"/>',
   youtube: '<rect x="3" y="6" width="18" height="12" rx="3"/><path d="M10.5 9.5v5l4-2.5z"/>',
   reddit: '<path d="M4 6h16v10h-8l-5 4v-4H4zM8 10h8M8 13h5"/>',
+  sent: '<path d="M4 5h12v8H9l-3 3v-3H4zM19 9h1v8h-2v3l-3-3h-5"/>',
+  play: '<path d="M8 5l11 7-11 7z"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>',
   data: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4"/>',
   hate: '<path d="M12 4l9 16H3zM12 10v4M12 17v.1"/>',

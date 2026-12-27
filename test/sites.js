@@ -12,6 +12,8 @@ const posts = {
   5: { kind: 'video', author: 'gone', desc: 'mewing tutorial #looksmaxxing', reposted: true, stuck: true },
 };
 export const log = [];
+// Who the stand-in TikTok and X think is signed in. null is nobody.
+export const account = { name: 'me' };
 
 export function tiktok(req) {
   const { pathname } = new URL(req.url, 'https://x');
@@ -37,7 +39,7 @@ export function tiktok(req) {
   const m = pathname.match(/^\/@\w+\/video\/(\d)$/);
   if (m) {
     const p = posts[m[1]];
-    const data = { __DEFAULT_SCOPE__: { 'webapp.video-detail': { itemInfo: { itemStruct: {
+    const data = { __DEFAULT_SCOPE__: { 'webapp.app-context': account.name ? { user: { uniqueId: account.name } } : {}, 'webapp.video-detail': { itemInfo: { itemStruct: {
       id: m[1], desc: p.desc, textExtra: [], stickersOnItem: [],
       video: { cover: 'https://www.tiktok.com/slide.png', subtitleInfos: m[1] === '1' ? [{ LanguageCodeName: 'eng-US', Url: 'https://www.tiktok.com/sub.vtt' }] : [] },
       ...(p.slide && { imagePost: { images: [{ imageURL: { urlList: ['https://www.tiktok.com/slide.png'] } }] } }),
@@ -45,7 +47,7 @@ export function tiktok(req) {
     return html(`<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify(data)}</script>
       ${p.slide ? '' : `<video src="/${p.video ? 'video' : 'clean'}.webm" autoplay muted width=360 height=640></video>`}
       <button data-e2e="share-icon">Share</button><div id=menu></div><script>
-      document.querySelector('button').onclick=()=>{menu.innerHTML='<button data-e2e="video-share-repost">${p.reposted ? 'Remove repost' : 'Repost'}</button>';
+      document.querySelector('button').onclick=()=>{menu.innerHTML='<div data-e2e="${m[1] === '2' ? 'video-share-repost' : 'share-repost'}"><div tabindex=0><p>${p.reposted && account.name === 'me' ? 'Remove repost' : 'Repost'}</p></div></div>';
       menu.firstChild.onclick=()=>fetch('/toggle/${m[1]}')}</script>`);
   }
   return { type: 'text/plain', body: 'ok' };
@@ -70,7 +72,7 @@ export function x(req) {
     return html(article(10, { by: 'me', text: 'my own post about hitler' }) + Object.entries(xPosts).map(([id, p]) => article(id, p, 'You reposted')).join(''));
   }
   const m = pathname.match(/status\/(\d+)$/);
-  if (m) return html(article(m[1], xPosts[m[1]]) + article(99, { by: 'reply', text: 'reply: women are awful', on: true }) + `<div id=menu></div><script>
+  if (m) return html('<a data-testid="AppTabBar_Profile_Link" href="/me">Profile</a>' + article(m[1], xPosts[m[1]]) + article(99, { by: 'reply', text: 'reply: women are awful', on: true }) + `<div id=menu></div><script>
     document.querySelector('[data-testid=unretweet]').onclick=()=>{menu.innerHTML='<button data-testid="unretweetConfirm">Undo repost</button>';menu.firstChild.onclick=()=>fetch('/undo/${m[1]}')}</script>`);
   return { type: 'text/plain', body: 'ok' };
 }

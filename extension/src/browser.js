@@ -17,6 +17,15 @@ export const sleep = (ms) => new Promise((resolve) => {
 });
 
 /** The background tabs one job works in, next to the app's own tab. */
+// Remembered until Chrome closes, so tabs left by an app page that was closed
+// or reloaded mid-scan can be tidied up.
+const remember = (tabs) => chrome.storage.session.set({ working: tabs.map((t) => t.id) });
+export async function closeLeftovers() {
+  const { working = [] } = await chrome.storage.session.get('working');
+  await Promise.all(working.map((id) => chrome.tabs.remove(id).catch(() => {})));
+  await remember([]);
+}
+
 export class Workspace {
   constructor(home, signal, onCancel) {
     this.home = home;
@@ -45,15 +54,19 @@ export class Workspace {
 
   async openTab() {
     const app = await chrome.tabs.getCurrent();
-    // robots.txt is a tiny page on the right site, so there is nothing to wait for.
+    // robots.txt is a tiny page on the right site.
     const { id } = await chrome.tabs.create({ url: `${this.home}/robots.txt`, active: false, windowId: app.windowId, index: app.index + 1 });
     const tab = new ControlledTab(id, this.signal);
     this.tabs.push(tab);
+    await remember(this.tabs);
     await tab.attach();
+    // Until it arrives the tab is blank, and requests to the site would fail.
+    if (!(await tab.waitFor(() => location.protocol === 'https:'))) throw new Error(`${this.home} didn’t open. Check your connection.`);
     return tab;
   }
 
   stopListening() {
+    remember([]);
     chrome.debugger.onEvent.removeListener(this.onEvent);
     chrome.debugger.onDetach.removeListener(this.onDetach);
     chrome.tabs.onRemoved.removeListener(this.onRemoved);

@@ -25,6 +25,19 @@ test('nothing runs without consent, and the Claude check needs its own', { timeo
       assert.equal(await page.locator('.consent input:checked').count(), 0, 'nothing pre-ticked');
       assert.equal(await page.locator('#agree').isDisabled(), true);
       assert.equal(await page.locator('#username').count(), 0);
+      await page.locator('#cookie-notice').getByText('sets no cookies').waitFor();
+      for (const id of ['terms', 'sensitive']) await page.locator(`#agree-${id}`).check();
+      await page.locator('#age-child').check();
+      await page.getByText('isn’t for anyone under 13').waitFor();
+      assert.equal(await page.locator('#agree').isDisabled(), true, 'under 13 stops here');
+      await page.locator('#age-teen').check();
+      assert.equal(await page.locator('#agree').isDisabled(), true, 'a parent has to agree');
+      await page.locator('#agree-parent').check();
+      assert.equal(await page.locator('#agree').isDisabled(), false);
+      await shot(page, 'teen');
+      await page.locator('#age-child').check();
+      assert.equal(await page.locator('#agree').isDisabled(), true, 'changing the age clears it');
+      assert.deepEqual(await page.evaluate(() => chrome.storage.local.get(['consent', 'scans'])), {}, 'nothing saved yet');
     },
   });
   t.after(async () => { await stop(); server.close(); });
@@ -41,13 +54,11 @@ test('nothing runs without consent, and the Claude check needs its own', { timeo
 
   await app.locator('#watch').fill('Kingston College, wait for it');
   await app.locator('#open-settings').click();
-  await app.locator('#settings [name=key]').fill(createKey('plus'));
+  await app.locator('#settings [name=key]').fill(createKey('monthly'));
   await app.locator('#settings [name=server]').fill('http://evil.example');
   await app.getByRole('button', { name: 'Save key' }).click();
   await app.getByText('has to start with https').waitFor();
   await app.locator('#settings [name=server]').fill(`http://127.0.0.1:${server.address().port}`);
-  await app.getByRole('button', { name: 'Save key' }).click();
-  await app.getByText('only works if you agree').waitFor();
   await shot(app, 'license');
   await app.locator('#settings [name=claude]').check();
   await app.getByRole('button', { name: 'Save key' }).click();
@@ -63,12 +74,13 @@ test('nothing runs without consent, and the Claude check needs its own', { timeo
 
   await app.locator('#open-data').click();
   await shot(app, 'data');
-  assert.match(await app.locator('.facts').innerText(), /I’m 18 or older[\s\S]*sent to the Backscroll server/);
+  assert.match(await app.locator('.facts').innerText(), /I’m 18 or older\.[\s\S]*sent to the Backscroll server/);
   const [file] = await Promise.all([app.waitForEvent('download'), app.locator('#download').click()]);
   const data = JSON.parse(readFileSync(await file.path(), 'utf8'));
   assert.equal(data.settings.key, '(hidden)');
   assert.match(data.consent.claude.text, /Anthropic/);
   assert.equal(data.scans.tiktok.items.some((i) => 'segments' in i), false, 'full text is not kept');
+  assert.equal(data.scans.tiktok.items.some((i) => i.status === 'clear' && (i.caption || i.cover)), false, 'nothing extra is kept about harmless posts');
 
   await app.locator('#withdraw-claude').click();
   await app.locator('#nav-tiktok').click();
@@ -79,6 +91,9 @@ test('nothing runs without consent, and the Claude check needs its own', { timeo
 
   app.on('dialog', (d) => d.accept());
   await app.locator('#open-data').click();
+  await app.locator('#delete-key').click();
+  await app.locator('#delete-key').waitFor({ state: 'detached' });
+  assert.equal(JSON.stringify(JSON.parse(readFileSync(process.env.BACKSCROLL_KEYS, 'utf8'))), '{}', 'gone from the server too');
   await app.locator('#delete').click();
   await app.getByRole('heading', { name: 'Before Backscroll reads anything' }).waitFor();
 });

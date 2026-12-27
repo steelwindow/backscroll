@@ -8,20 +8,26 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
+  <a class="skip" href="#main">Skip to the main part</a>
   <nav class="rail" aria-label="Platforms">
     <p class="brand"><img src="icons/128.png" alt="" width="34" height="34">Backscroll</p>
     <ul id="platforms"></ul>
     <div class="rail-foot">
-      <button id="open-settings">License key</button>
+      <button id="open-settings">Pro key</button>
       <button id="open-data">Your data</button>
     </div>
   </nav>
-  <main id="main"></main>
+  <main id="main" tabindex="-1"></main>
+  <footer class="foot"></footer>
+  <section id="cookie-notice" aria-label="Cookies" hidden>
+    <p>Backscroll sets no cookies and doesn’t track you. It only saves what it needs to work in this browser, so there’s nothing to accept or refuse. <a href="cookies.html" target="_blank">Cookie policy</a></p>
+    <button id="cookie-ok" class="quiet">OK</button>
+  </section>
 
   <dialog id="settings">
     <form method="dialog">
-      <h2>License key</h2>
-      <p>A key gets you the Claude check, which understands context and slang, and reads several posts at once.</p>
+      <h2>Pro key</h2>
+      <p>Your key is checked with the Backscroll server. Pro also includes the Claude check, which judges meaning instead of matching words. It’s optional: leave the box empty and your words stay on this computer.</p>
       <label>Key <input name="key" autocomplete="off" spellcheck="false" placeholder="bs_…"></label>
       <label>Server <input name="server" type="url" placeholder="https://…"></label>
       <label class="check"><input type="checkbox" name="claude"><span></span></label>
@@ -38,10 +44,25 @@
     <form method="dialog">
       <h2></h2>
       <p class="explain"></p>
+      <div class="choices" role="group" aria-label="Which ones"></div>
       <p class="caution"></p>
+      <p class="fine erased"></p>
       <div class="actions">
         <button value="cancel" class="quiet">Cancel</button>
         <button value="go" class="danger"></button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="pro">
+    <form method="dialog">
+      <h2></h2>
+      <p class="explain"></p>
+      <ul class="prices"></ul>
+      <p class="form-error" role="alert"></p>
+      <p class="fine"></p>
+      <div class="actions">
+        <button value="cancel" class="quiet">Close</button>
+        <button value="key" class="primary">Enter a Pro key</button>
       </div>
     </form>
   </dialog>

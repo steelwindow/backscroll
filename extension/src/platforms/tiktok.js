@@ -1,13 +1,14 @@
 // Everything that knows what TikTok's website looks like. When TikTok changes
 // its pages, this is the file to fix, usually just SELECTORS.
 import { sleep } from '../browser.js';
-import { NeedsPerson, findSpot, makeReport, readImages, readTranscript, readVideo, scrollThrough, usernameLike } from '../reader.js';
+import { NeedsPerson, checkAccount, findSpot, makeReport, readImages, readTranscript, readVideo, scrollThrough, usernameLike } from '../reader.js';
 
 const SELECTORS = {
   repostTab: '[data-e2e="repost-tab"]',
   repostItem: '[data-e2e="user-repost-item"]',
   shareButton: '[data-e2e="share-icon"]',
-  repostButton: '[data-e2e="video-share-repost"]',
+  // The Share menu's markup differs between TikTok's two page layouts.
+  repostButton: '[data-e2e="share-repost"], [data-e2e="video-share-repost"]',
   captcha: '.captcha_verify_container, .captcha-verify-container, #captcha-verify-container-main-page',
 };
 
@@ -116,8 +117,15 @@ function repostButton(sel) {
   return { state, x: r.x + r.width / 2, y: r.y + r.height / 2 };
 }
 
+// Runs inside the page. {name: null} means signed out; null means the page didn't say.
+function signedInAs() {
+  const script = document.querySelector('#__UNIVERSAL_DATA_FOR_REHYDRATION__');
+  const context = script && JSON.parse(script.textContent).__DEFAULT_SCOPE__?.['webapp.app-context'];
+  return context ? { name: context.user?.uniqueId ?? null } : null;
+}
+
 async function openShareMenu(tab) {
-  const share = await findSpot(tab, SELECTORS.shareButton);
+  const share = await findSpot(tab, SELECTORS.shareButton, 15_000);
   await checkForCaptcha(tab);
   if (!share) throw new Error('Couldn’t find the Share button.');
   // Hovering can be enough to open the menu, and a click would then close it.
@@ -131,9 +139,12 @@ async function openShareMenu(tab) {
   return button;
 }
 
-async function remove(tab, item) {
+async function remove(tab, item, username) {
   const url = `${item.url}?lang=en`;
   await tab.goto(url);
+  // Signed out, or on another account, every post shows a plain "Repost", which
+  // would look like it had already come down.
+  checkAccount('TikTok', await tab.waitFor(signedInAs), username);
   const button = await openShareMenu(tab);
   if (button.state === 'not-reposted') return;
   if (button.state === 'unknown') throw new Error('Couldn’t tell whether this is still reposted.');
@@ -162,6 +173,7 @@ export default {
   read,
   remove,
   removeVerb: 'Unrepost',
+  canRemoveEvery: true,
   removedLabel: 'Unreposted',
   removeExplain: 'Backscroll will open each one and click “Remove repost” in this browser, one after another. The original videos aren’t affected, but you can’t undo this in one go.',
 };

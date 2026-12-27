@@ -3,11 +3,11 @@
 
 export class ServerError extends Error {}
 
-async function call(settings, path, body) {
+async function call(settings, path, body, method = body ? 'POST' : 'GET') {
   let res;
   try {
     res = await fetch(settings.server.replace(/\/+$/, '') + path, {
-      method: body ? 'POST' : 'GET',
+      method,
       headers: { authorization: `Bearer ${settings.key}`, 'content-type': 'application/json' },
       body: body && JSON.stringify(body),
     });
@@ -19,8 +19,11 @@ async function call(settings, path, body) {
   return data;
 }
 
-/** {plan, tabs, left} */
+/** {plan, tabs, removeAll, sent, until, left} */
 export const getPlan = (settings) => call(settings, '/v1/plan');
+
+/** Erases everything the server holds about this key. The key stops working. */
+export const deleteKey = (settings) => call(settings, '/v1/key', undefined, 'DELETE');
 
 /** items: [{segments}] → array of findings lists, in the same order. */
 export async function checkWithClaude(settings, items, categories) {

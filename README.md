@@ -23,11 +23,27 @@ Checks your own reposts and posts for things you wouldn't want tied to your name
 
 You can also paste links instead of using a username.
 
+Taking things down one at a time is free. **UNREPOST ALL** is part of Pro (US$5 a month, or US$20 once). Before clicking anything on TikTok or X, Backscroll checks that the account signed in is the one you scanned.
+
+## Comments and DMs
+
+Part of Pro. These come from the copy of your data each site lets you download, so nothing is automated inside your inbox. It asks for its own consent, keeps only what you wrote, and checks it on your computer with the word lists. It is never sent to Claude.
+
+| | Comments | Messages | Deleting a message for everyone |
+|---|---|---|---|
+| TikTok | Yes | Yes | “Delete for everyone”, reportedly only for a few minutes |
+| Instagram | Yes | Yes | “Unsend” |
+| X | Replies and posts | Yes | X says it only removes your own copy |
+| YouTube | Yes | None on the site | |
+| Reddit | In the normal scan | Not yet | |
+
+Backscroll can't delete these for you. It shows where each one is and how to remove it for everyone, and marks a message “Others can still see it” if you could only delete your own copy. Deleted doesn't mean erased: people may have screenshots.
+
 ## What it looks for
 
 34 categories in five groups: hate and prejudice, visas and borders, crime and safety, jobs and school, and ideas and opinions. Presets pick the ones that matter for travel or for jobs. They're defined in `extension/src/rules.js`, with the instructions Claude gets in `server/schema.js`.
 
-These are things visa officers and employers are known to look at, not a list of what's illegal. Taking a post down doesn't remove the duty to list your accounts truthfully on a visa form.
+These are things visa officers and employers may look at, not a list of what's illegal. Taking a post down doesn't remove the duty to list your accounts truthfully on a visa form.
 
 ## How the checking works
 
@@ -36,9 +52,13 @@ It borrows the layered approach of large-scale content scanning, but only on you
 1. **Collect** the words from every part of a post, on your computer.
 2. **Match** them against word lists and your own watch words.
 3. **Judge** context with Claude, if you have a key and agreed to it.
-4. **You decide.** Nothing comes down without your click.
+4. **You decide.** Nothing comes down unless you click, or ticked “Unrepost everything flagged as soon as the scan ends” before a Pro scan on TikTok or X. That option leaves posts that seem to criticise something.
 
-It never reads messages or email. Intercepting other people's private communications is an offence under Jamaica's Interception of Communications Act.
+It never opens your inbox or email, and skips what other people sent you. Intercepting other people's private communications is an offence under Jamaica's Interception of Communications Act.
+
+## Policies and good practice
+
+`CHECKLIST.md` lists each one, where it's handled, and what's still yours to do. Your business details go in `extension/src/business.js`.
 
 ## When a site changes
 
@@ -50,14 +70,17 @@ Each site has one file in `extension/src/platforms`. If a scan suddenly finds no
 cd server
 npm install
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-npm run key plus # prints a license key; plans are "plus" and "pro"
+npm run key monthly       # prints a Pro key that lasts 31 days
+npm run key lifetime      # prints a Pro key that never ends
+npm run key renew bs_...  # adds another 31 days
 npm start        # http://localhost:8787
 ```
 
-- Every plan reads each post equally thoroughly. Bigger plans read more at once. Plans are in `server/keys.js`.
+- Free and Pro read each post equally thoroughly. Pro reads six at once and can take everything down in one go. Plans are in `server/keys.js`.
+- Each Claude check costs you money every month, but a lifetime key is paid for once. Measure real costs before raising the allowance of 500.
 - It uses Claude Opus 5.6, which requires 30-day data retention at Anthropic. Set `BACKSCROLL_MODEL` to use another model.
-- The extension's code is public, so someone could change how many posts it reads at once. The Claude check is what the server really controls.
-- Taking payments isn't built. Keys are made by hand for now.
+- The extension's code is public, so someone could change how many posts it reads at once, or unlock UNREPOST ALL. The Claude check is what the server really controls.
+- Taking payments isn't built. Keys are made by hand for now. Once you have checkout pages, put their addresses in `BUY` in `extension/app.js`.
 
 ## Before you charge anyone
 
@@ -68,13 +91,14 @@ npm start        # http://localhost:8787
 
 ## What's been checked against the real sites
 
-TikTok, signed out, in an ordinary Chrome window: it finds the reposts on a profile and reads captions, hashtags, slideshow pictures and speech transcripts.
+TikTok, signed out, in an ordinary Chrome window: it finds the reposts on a profile and reads captions, hashtags, slideshow pictures and speech transcripts. It also notices that nobody is signed in, and stops before clicking. The names of the Share and Repost buttons were read off the live page, but clicking them there needs a signed-in account.
 
-Not checked live yet: reading words inside TikTok videos, taking a repost down (that needs a signed-in account), and everything on X, Instagram, YouTube and Reddit. Those are tested against stand-in sites only. Try each one on a few posts first.
+Not checked live yet: reading words inside TikTok videos, taking a repost down (that needs a signed-in account), and everything on X, Instagram, YouTube and Reddit. The comment and message files haven't been tried with a real download either. Those are tested against stand-in sites only. Try each one on a few posts first.
 
 ## Tests
 
 ```sh
+npm install
 npm install --prefix server
 npm test
 ```

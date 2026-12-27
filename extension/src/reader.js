@@ -5,6 +5,25 @@ import { sleep, Stopped } from './browser.js';
 /** The site wants a person. We never try to get past these; the user does it. */
 export class NeedsPerson extends Error {}
 
+/** Stops before anything is clicked unless the right account is signed in. */
+export function checkAccount(site, account, username) {
+  if (!account) throw new Error(`Couldn’t tell which ${site} account is signed in, so nothing was clicked.`);
+  if (!account.name) throw new NeedsPerson(`You’re not signed in to ${site} in this browser.`);
+  if (username && account.name.toLowerCase() !== username.toLowerCase()) {
+    throw new NeedsPerson(`This browser is signed in to ${site} as @${account.name}, but you scanned @${username}.`);
+  }
+}
+
+/** A small copy of a post's cover, because the sites' own picture links stop working after a while. */
+export async function thumbnail(url) {
+  const picture = await createImageBitmap(await (await fetchOk(url)).blob());
+  const scale = Math.min(1, 320 / picture.height);
+  const canvas = new OffscreenCanvas(Math.max(1, picture.width * scale), Math.max(1, picture.height * scale));
+  canvas.getContext('2d').drawImage(picture, 0, 0, canvas.width, canvas.height);
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.7 })).arrayBuffer());
+  return `data:image/jpeg;base64,${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''))}`;
+}
+
 export const usernameLike = (pattern) => (text) => {
   const name = text.trim().replace(/^https?:\/\/[^/]+\/(user\/|u\/)?/, '').replace(/^(@|\/?u\/)/, '').split(/[/?#]/)[0];
   return pattern.test(name) ? name : null;

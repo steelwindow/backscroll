@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { checkItems } from './check.js';
-import { findKey, spend, PLANS } from './keys.js';
+import { deleteKey, findKey, spend, PLANS } from './keys.js';
 import { CheckRequest } from './schema.js';
 
 const MAX_BODY = 1_000_000;
@@ -28,6 +28,7 @@ export function makeServer({ check = checkItems } = {}) {
         'content-type': 'application/json',
         // The key travels in a header, not a cookie, so any origin is fine.
         'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, DELETE',
         'access-control-allow-headers': 'authorization, content-type',
       });
       res.end(body && JSON.stringify(body));
@@ -36,10 +37,15 @@ export function makeServer({ check = checkItems } = {}) {
       if (req.method === 'OPTIONS') return send(204);
       const key = findKey(req.headers.authorization?.replace(/^Bearer /, ''));
       if (!key) return send(401, { error: 'That license key isn’t valid.' });
-      const { tabs, monthly } = PLANS[key.plan];
+      if (req.method === 'DELETE' && req.url === '/v1/key') {
+        deleteKey(key.id);
+        return send(200, {});
+      }
+      if (key.expired) return send(402, { error: 'Your Pro month has ended. Renew it to keep using Pro.' });
+      const { tabs, monthly, removeAll, sent } = PLANS[key.plan];
 
       if (req.method === 'GET' && req.url === '/v1/plan') {
-        return send(200, { plan: key.plan, tabs, left: monthly - key.used });
+        return send(200, { plan: key.plan, tabs, removeAll, sent, until: key.until, left: monthly - key.used });
       }
       if (req.method === 'POST' && req.url === '/v1/check') {
         const parsed = CheckRequest.safeParse(await readJson(req));

@@ -1,5 +1,5 @@
 // X marks its page with data-testid names, so this one is fairly direct.
-import { findSpot, makeReport, readImages, readVideo, scrollThrough, usernameLike } from '../reader.js';
+import { checkAccount, findSpot, makeReport, readImages, readVideo, scrollThrough, usernameLike } from '../reader.js';
 import { sleep } from '../browser.js';
 
 function parseLinks(text) {
@@ -56,11 +56,19 @@ async function read(tab, item, ocr) {
   return { caption: details.texts[0] ?? '', cover: details.images[0] ?? null, segments: report.segments, gaps: report.gaps };
 }
 
-async function remove(tab, item) {
+// Runs inside the page. X marks up the signed-in account's own profile link.
+function signedInAs() {
+  const link = document.querySelector('[data-testid="AppTabBar_Profile_Link"]');
+  if (link) return { name: new URL(link.href).pathname.slice(1) };
+  return document.querySelector('[data-testid="loginButton"], [data-testid="login"], a[href="/login"]') ? { name: null } : null;
+}
+
+async function remove(tab, item, username) {
   // X uses different names for the two states, so we can't add one by mistake.
   const on = '[data-backscroll] [data-testid="unretweet"]';
   const off = '[data-backscroll] [data-testid="retweet"]';
   await open(tab, item);
+  checkAccount('X', await tab.waitFor(signedInAs), username);
   const button = await findSpot(tab, on, 5000);
   if (!button) {
     if (await findSpot(tab, off, 1000)) return;
@@ -90,6 +98,7 @@ export default {
   read,
   remove,
   removeVerb: 'Unrepost',
+  canRemoveEvery: true,
   removedLabel: 'Unreposted',
   removeExplain: 'Backscroll will open each post and click “Undo repost” in this browser, one after another. The original posts aren’t affected, but you can’t undo this in one go.',
 };

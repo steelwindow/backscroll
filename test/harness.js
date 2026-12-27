@@ -1,4 +1,5 @@
 // Loads the real extension in a real Chromium, with the sites' names pointed at sites.js.
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
@@ -58,9 +59,26 @@ export async function start({ beforeConsent } = {}) {
     server.close();
   };
   await beforeConsent?.(app);
-  for (const box of await app.locator('.consent input').all()) await box.check();
+  await app.locator('#cookie-ok').click();
+  await app.locator('#age-adult').check();
+  for (const box of await app.locator('.consent input[type=checkbox]:visible').all()) await box.check();
   await app.getByRole('button', { name: 'Agree and continue' }).click();
   return { app, stop };
+}
+
+/** Saves a Pro key, checked by a real copy of our server. Returns a function that stops it. */
+export async function goPro(app, plan = 'lifetime') {
+  process.env.BACKSCROLL_KEYS ??= join(mkdtempSync(join(tmpdir(), 'backscroll-')), 'keys.json');
+  const { makeServer } = await import('../server/server.js');
+  const { createKey } = await import('../server/keys.js');
+  const server = makeServer({ check: () => assert.fail('nothing should be sent to Claude') });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await app.locator('#open-settings').click();
+  await app.locator('#settings [name=key]').fill(createKey(plan));
+  await app.locator('#settings [name=server]').fill(`http://127.0.0.1:${server.address().port}`);
+  await app.getByRole('button', { name: 'Save key' }).click();
+  await app.locator('#settings').waitFor({ state: 'hidden' });
+  return () => server.close();
 }
 
 export async function scan(app, platform, name) {
