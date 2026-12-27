@@ -10,5 +10,5 @@
 *.log.*
 *.sig
 
-pkg/
-src/
+node_modules/
+server/data/

@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { CATEGORIES, checkLocally } from '../extension/src/rules.js';
+import { CATEGORIES as SERVER } from '../server/schema.js';
+
+const all = CATEGORIES.map((c) => c.id);
+const found = (text) => checkLocally([{ where: 'Caption', text }], all).map((f) => f.category);
+
+test('the app and server know the same categories', () => {
+  assert.deepEqual(all, Object.keys(SERVER));
+});
+
+const HITS = {
+  hate: 'hitler was right', terror: 'bin laden edit', religion: 'Jews control everything', lgbt: 'gay is a sin', misogyny: 'women belong in the kitchen',
+  misandry: 'men are trash', ableism: 'you are retarded', overstay: 'overstayed my visa lol', illegalwork: 'working under the table in Florida',
+  visafraud: 'marry me for a green card', hostile: 'I hate America', runaway: 'running away tonight', drugs: 'smoking weed all day', theft: '#shoplifting haul',
+  weapons: 'my glock', gangs: 'spinning on the opps', threats: 'I’m gonna kill him', hacking: 'how to hack instagram', driving: 'drunk driving home',
+  underage: '16 and drunk', animals: 'dog fighting ring', employer: 'I hate my job', skiving: 'faking sick to go beach', leaks: 'not supposed to show this',
+  dishonest: 'I lied on my resume', bullying: 'nobody likes you', sexual: 'my onlyfans', drinking: 'blackout drunk again', gambling: 'today’s parlay',
+  language: 'fuck this', looksmax: 'mewing results', toxic: 'thinspo', politics: 'vote for the PNP', conspiracy: 'the moon landing was staged',
+};
+test('every category catches its example', () => {
+  for (const c of CATEGORIES) if (!c.claudeOnly) assert.ok(found(HITS[c.id]).includes(c.id), `${c.id}: ${HITS[c.id]}`);
+});
+
+test('ordinary posts are left alone', () => {
+  for (const text of ['that exam killed me', 'my dog at the beach', 'happy birthday mom', 'new recipe: rum cake', 'getting my visa today!', 'first day at my new job',
+    'gay pride 2026', 'eid mubarak everyone', 'my boyfriend cooked dinner', 'men’s haircut tutorial', 'blood donation drive', 'we won the match',
+    'vote for your favourite creator #tiktokawardsvote']) {
+    assert.deepEqual(found(text), [], text);
+  }
+});

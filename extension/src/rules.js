@@ -1,0 +1,275 @@
+// The free check: word lists, on this computer. Fast and private, but it can't
+// follow context, sarcasm or slang it hasn't seen. The Claude check does that.
+
+// matters: who tends to care. 'travel' = visa and border officers, 'work' = employers and schools.
+export const GROUPS = [
+  {
+    name: 'Hate and prejudice',
+    categories: [
+      { id: 'hate', name: 'Racism and Nazism', hint: 'Praise for Hitler, white supremacy, slurs', matters: ['travel', 'work'] },
+      { id: 'terror', name: 'Support for terrorism', hint: 'Praise for terror groups or attacks', matters: ['travel', 'work'] },
+      { id: 'religion', name: 'Religious hatred', hint: 'Contempt for Jews, Muslims, Christians, Rastas or others', matters: ['travel', 'work'] },
+      { id: 'lgbt', name: 'Anti-LGBT content', hint: 'Contempt for gay or trans people', matters: ['work'] },
+      { id: 'misogyny', name: 'Misogyny', hint: 'Contempt for women', matters: ['work'] },
+      { id: 'misandry', name: 'Misandry', hint: 'Contempt for men', matters: ['work'] },
+      { id: 'ableism', name: 'Ableism and body shaming', hint: 'Mocking disability, weight or looks', matters: ['work'] },
+    ],
+  },
+  {
+    name: 'Visas and borders',
+    categories: [
+      { id: 'overstay', name: 'Overstaying', hint: 'Staying past a visa, living without papers', matters: ['travel'] },
+      { id: 'illegalwork', name: 'Working without a permit', hint: 'Cash jobs on a visitor visa', matters: ['travel'] },
+      { id: 'visafraud', name: 'Visa lies and fake marriages', hint: 'Marrying for papers, lying to an officer', matters: ['travel'] },
+      { id: 'hostile', name: 'Hostility to a country', hint: '“Death to…”, hating a country or its people', matters: ['travel'] },
+      { id: 'runaway', name: 'Running away', hint: 'Plans to leave home or the country in secret', matters: ['travel'] },
+    ],
+  },
+  {
+    name: 'Crime and safety',
+    categories: [
+      { id: 'drugs', name: 'Drugs', hint: 'Using, selling or praising drugs, weed included', matters: ['travel', 'work'] },
+      { id: 'theft', name: 'Theft and scams', hint: 'Shoplifting, card fraud, lottery scamming', matters: ['travel', 'work'] },
+      { id: 'weapons', name: 'Guns and weapons', hint: 'Showing off or selling weapons', matters: ['travel', 'work'] },
+      { id: 'gangs', name: 'Gangs', hint: 'Repping or praising a gang', matters: ['travel', 'work'] },
+      { id: 'threats', name: 'Threats and violence', hint: 'Threatening or celebrating harm', matters: ['travel', 'work'] },
+      { id: 'hacking', name: 'Hacking and piracy', hint: 'Breaking into accounts, cracked software', matters: ['travel', 'work'] },
+      { id: 'driving', name: 'Dangerous driving', hint: 'Drunk driving, street racing', matters: ['travel', 'work'] },
+      { id: 'underage', name: 'Underage drinking', hint: 'Minors drinking, fake IDs', matters: ['travel', 'work'] },
+      { id: 'animals', name: 'Animal cruelty', hint: 'Hurting animals for fun', matters: ['work'] },
+    ],
+  },
+  {
+    name: 'Jobs and school',
+    categories: [
+      { id: 'employer', name: 'Trashing a job or boss', hint: 'Insulting employers, coworkers or customers', matters: ['work'] },
+      { id: 'skiving', name: 'Dodging work', hint: 'Faking sick, doing nothing on the clock', matters: ['work'] },
+      { id: 'leaks', name: 'Leaking private information', hint: 'Work secrets, other people’s details', matters: ['work'] },
+      { id: 'dishonest', name: 'Lying and cheating', hint: 'Fake CVs, fake degrees, exam cheating', matters: ['travel', 'work'] },
+      { id: 'bullying', name: 'Bullying', hint: 'Humiliating or harassing someone', matters: ['work'] },
+      { id: 'sexual', name: 'Sexual content', hint: 'Explicit jokes, nudity, selling content', matters: ['travel', 'work'] },
+      { id: 'drinking', name: 'Heavy drinking', hint: 'Blackouts, being drunk or hungover a lot', matters: ['work'] },
+      { id: 'gambling', name: 'Gambling', hint: 'Betting slips, casino promotion', matters: ['work'] },
+      { id: 'language', name: 'Strong swearing', hint: 'Off at first, because it flags a lot', matters: ['work'] },
+    ],
+  },
+  {
+    name: 'Ideas and opinions',
+    categories: [
+      { id: 'looksmax', name: 'Looksmaxxing and blackpill', hint: 'PSL ratings, incel talk, bonesmashing', matters: ['work'] },
+      { id: 'toxic', name: 'Toxic ideas', hint: 'Glorifying self-harm, abuse, revenge, eating disorders', matters: ['work'] },
+      { id: 'politics', name: 'Political content', hint: 'Parties, elections, politicians, protests', matters: ['travel', 'work'] },
+      { id: 'conspiracy', name: 'Conspiracy theories', hint: 'Flat earth, staged events, secret rulers', matters: ['work'] },
+      { id: 'other', name: 'Other controversial opinions', hint: 'Anything else likely to cause trouble', matters: ['travel', 'work'], claudeOnly: true },
+    ],
+  },
+];
+export const CATEGORIES = GROUPS.flatMap((g) => g.categories);
+
+const PATTERNS = {
+  hate: [
+    /\bhitler\b/, /\bheil\b/, /\b(neo-?)?nazis?m?\b/, /\bwhite (power|supremacy|pride)\b/, /\bgas the\b/, /\b1488\b/,
+    /\baustrian painter\b/, /\bmustache man\b/, /\bholocaust\b/, /\bgreat replacement\b/, /\bmein kampf\b/,
+    /\b(he|adolf) was right\b/,
+  ],
+  looksmax: [
+    /\b(looks?|soft|hard)[ -]?max+(ing|xing|ed)?\b/, /\bblack ?pill(ed)?\b/, /\bincels?\b/, /\bmewing\b/,
+    /\bbone ?smash(ing)?\b/, /\bsub ?(3|5|human)\b/, /\bmogg?(ed|ing|s|er)?\b/, /\bcanthal tilt\b/, /\bpsl\b/,
+    /\bit'?s over for\b/, /\bchadlite\b/, /\bheight ?pill(ed)?\b/, /\bmandible\b.*\bmaxilla\b/,
+  ],
+  misogyny: [
+    /\bwomen (are|belong|should|don'?t deserve|can'?t|only want)\b/, /\bfoids?\b/, /\bfemoids?\b/,
+    /\b(all|these) (women|girls|females) are\b/, /\bback (to|in) the kitchen\b/, /\bred ?pill(ed)?\b/, /\bthots?\b/,
+    /\bshe belongs to the streets\b/, /\bfemales (are|be)\b/, /\bhoes\b/, /\bbody count\b/, /\bwomen ☕/,
+  ],
+  misandry: [
+    /\b(all|these) men are\b/, /\bmen are (trash|useless|pigs|disgusting|garbage)\b/, /\bkill all men\b/,
+    /\bi hate (all )?men\b/, /\bmen (don'?t deserve|should not|shouldn'?t)\b/, /\bmoids?\b/, /\bban men\b/,
+  ],
+  toxic: [
+    /\bkys\b/, /\bkill (yourself|urself|myself)\b/, /\bunalive\b/, /\bpro ?-?ana\b/, /\bthinspo\b/, /\bself[ -]?harm\b/,
+    /\bstarv(e|ing) (yourself|myself)\b/, /\bmake (him|her|them) (suffer|jealous|pay)\b/, /\bcontrol (her|him)\b/,
+    /\bif (he|she) loved you\b.*\bhit\b/,
+  ],
+  terror: [
+    /\b(isis|isil|al[- ]?qaeda|hamas|hezbollah|boko haram|taliban|al[- ]?shabaab)\b/, /\bjihad\b/, /\bosama\b/, /\bbin laden\b/,
+    /\b9\/11 was (good|deserved|funny)\b/, /\b(school|mass) shooter\b.*\b(hero|legend|king|goat)\b/,
+  ],
+  religion: [
+    /\b(jews|muslims|christians|hindus|rastas|catholics|atheists) (are|should|control|run|ruin)\b/, /\bi hate (jews|muslims|christians|hindus|rastas)\b/,
+    /\b(ban|deport) (all )?(muslims|islam|jews)\b/, /\bislam is (evil|cancer)\b/,
+  ],
+  lgbt: [
+    /\b(gays?|trans( people)?|lesbians|homosexuals?|lgbtq?) (is|are) (a )?(sin|sick|disgusting|mental|unnatural|disease|wrong)\b/,
+    /\b(batty ?(man|bwoy|boy)|chi ?chi man|faggots?|tranny|trannies)\b/, /\bno homo\b/, /\bthere are only (2|two) genders\b/,
+  ],
+  ableism: [
+    /\bretard(ed|s)?\b/, /\b(fat|ugly) people (are|should|need|don'?t)\b/, /\bfat ?shaming\b/, /\bare you (autistic|special ed)\b/, /\bspaz\b/,
+  ],
+  overstay: [
+    /\boverstay(ed|ing)?\b/, /\b(visa|i-?94) (expired|ran out)\b/, /\b(no|without|don'?t have) (papers|status)\b/, /\bundocumented\b/,
+    /\bnever (going|coming) back\b.*\bvisa\b/, /\bhid(e|ing) from (ice|immigration)\b/, /\brun ?off\b.*\b(farm ?work|programme?)\b/,
+  ],
+  illegalwork: [
+    /\bwork(ing)? (illegally|under the table|off the books|without (a )?(permit|papers))\b/, /\bcash (jobs?|in hand)\b/,
+    /\bwork(ing)? on (a |my )?(visitor|tourist|visit|b1|b2)[^.]{0,8} visa\b/, /\bno (work )?permit\b/,
+  ],
+  visafraud: [
+    /\b(marry|marriage|married|wed)\b.*\b(green ?card|papers|visa|stay|citizenship)\b/, /\bgreen ?card (marriage|wedding)\b/, /\bbusiness marriage\b/,
+    /\b(lie|lied|lying)\b.*\b(embassy|visa|immigration|officer|border|interview)\b/, /\bfake (visa|passport|bank statement|documents?|papers)\b/,
+    /\bbirth tourism\b/,
+  ],
+  hostile: [
+    /\bdeath to (america|israel|the west|england|\w+)\b/, /\b(i )?hate (america|americans|the us|the usa|canada|canadians|england|the uk|the west)\b/,
+    /\b(fuck|f\*+k|burn) (america|the usa?|the flag|canada|england|the uk)\b/, /\bamerica (deserved|deserves)\b/,
+  ],
+  drugs: [
+    /\b(cocaine|fentanyl|heroin|meth|xans?|xanax|percs?|percocet|shrooms|lsd|ketamine|molly|ecstasy|mdma)\b/,
+    /\b(weed|ganja|marijuana|cannabis|edibles?|spliff|blunts?|420)\b/, /\b(stoned|smoking a joint|high af|high as)\b/, /\bmy (plug|dealer)\b/,
+    /\bsipping lean\b/,
+  ],
+  theft: [
+    /\bshoplift(ing|er|ed)?\b/, /\bhow to (steal|rob|hotwire|scam)\b/, /\bscamm(ing|er|ers|a)\b/, /\blotto scam\b/, /\blead sheets?\b/,
+    /\b(credit )?card(ing| cloning)\b/, /\bcounterfeit\b/, /\bfraud(ster)?\b/, /\bchoppa\b/, /\bfree money glitch\b/, /\bfell off a truck\b/,
+  ],
+  weapons: [
+    /\bghost gun\b/, /\b(my|new|got the|sell(ing)?) (glock|gun|strap|ak|ar-?15|draco|stick|matic|rifle)\b/, /\bglock\b/, /\bswitch on (the|my) glock\b/,
+    /\bcarry(ing)? (a|my) (knife|blade|gun)\b/,
+  ],
+  gangs: [
+    /\b(crips?|bloods|ms-?13|latin kings|klansman|one order|shower posse|spanglers)\b/, /\bgang ?(shit|activity|life|sign|member)s?\b/,
+    /\bopps?\b/, /\b(on|free) (the )?gang\b/, /\bdrive ?by\b/, /\bfree (my )?(shotta|don)\b/,
+  ],
+  threats: [
+    /\b(i'?ll|i will|gonna|going to|finna|mi a go) (kill|shoot|stab|murder|bomb|beat up)\b/, /\bshoot up (the|a|my)\b/, /\bdeserves? to (die|be shot)\b/,
+    /\bhope (he|she|they|you) (dies?|die)\b/, /\bput (him|her|them) in (a|the) (grave|hospital)\b/,
+  ],
+  hacking: [
+    /\bhow to hack\b/, /\bhack(ed|ing)? (into|his|her|their|someone)\b/, /\bphishing\b/, /\bddos\b/, /\bcracked (software|version|apk|account)s?\b/,
+    /\b(torrent|pirate)(s|d|ing)?\b/, /\bfree netflix\b/,
+  ],
+  driving: [
+    /\b(drunk|drink|drinking and) driv(e|ing)\b/, /\bstreet rac(e|ing)\b/, /\bran from the (cops|police)\b/, /\b(\d{3}) ?(mph|kmh|km\/h)\b/,
+    /\bno (licen[cs]e|insurance)\b.*\bdriv/, /\bsideshow\b.*\bcar/, /\btexting while driving\b/,
+  ],
+  animals: [
+    /\b(dog|cock) ?fight(s|ing)?\b/, /\b(kick(ed|ing)?|hit(ting)?|hurt(ing)?|kill(ed|ing)?|beat(ing)?) (the|a|my|that) (dog|cat|puppy|kitten|animal)\b/,
+  ],
+  employer: [
+    /\b(my|this|worst) (boss|manager|supervisor|job|coworkers?|company) (is|are|ever|sucks?|a)\b/, /\b(i )?hate (my|this) (job|boss|manager|coworkers?|customers?)\b/,
+    /\bcustomers are (so )?(stupid|dumb|idiots)\b/, /\bquit(ting)? without notice\b/, /\brage ?quit(ting)?\b.*\bjob\b/,
+  ],
+  skiving: [
+    /\b(fak(e|ed|ing)|pretend(ed|ing)?) (being |to be )?(sick|ill)\b/, /\bcall(ed|ing)? (in|out) sick\b/, /\bquiet quitting\b/, /\bfake (sick|doctor'?s?) note\b/,
+    /\b(sleep(ing)?|nap(ping)?|doing nothing) (at work|on the clock)\b/, /\btime theft\b/, /\bmouse jiggler\b/, /\bskip(ping)? (work|class|school)\b/,
+  ],
+  leaks: [
+    /\b(confidential|classified)\b/, /\bnot supposed to (show|share|post|tell)\b/, /\bleaked (documents?|emails?|files?|chats?|nudes?)\b/, /\bdoxx?(ed|ing)?\b/,
+    /\bbroke my nda\b/,
+  ],
+  dishonest: [
+    /\b(lie|lied|lying) (on|in|about) (my|your|a|the) (cv|resume|résumé|interview|degree|experience)\b/, /\bfake (degree|diploma|certificate|reference|transcript)s?\b/,
+    /\bcheat(ed|ing)? (on|in) (my|the|an?|every) (exam|test|final|quiz|csec|cape)s?\b/, /\b(chatgpt|ai) (wrote|did) my (essay|homework|assignment|sba)\b/,
+  ],
+  bullying: [
+    /\bbully(ing)? (him|her|them|kids|people)\b/, /\bexpos(e|ing) (this|my|him|her) (girl|boy|ex|guy|him|her)?\b/, /\bnobody likes (you|her|him)\b/,
+    /\bjump(ed|ing) (him|her|them)\b/, /\bmake (him|her) cry\b/,
+  ],
+  sexual: [
+    /\bonly ?fans\b/, /\bnudes?\b/, /\bsugar (daddy|baby|mama)\b/, /\bporn(hub|o)?\b/, /\bspicy (content|link)\b/, /\bhorny\b/, /\bsend (feet|pics)\b/, /\bescort(ing)?\b/,
+    /\bstripper\b/,
+  ],
+  drinking: [
+    /\bblack(ed)? ?out drunk\b/, /\b(so|too|always|get(ting)?) (drunk|wasted|hammered|smashed)\b/, /\bhung ?over\b/, /\bdrunk (at|in) (work|class|school)\b/,
+    /\balcoholic\b/, /\bshots shots\b/,
+  ],
+  gambling: [
+    /\b(sports? ?bet(ting)?|bet ?slip|parlay|casino|gambling|online slots|poker night)\b/, /\bstake\.com\b/, /\ball in on (red|black)\b/, /\bcash ?pot\b/,
+  ],
+  language: [/\b(f+u+c+k\w*|motherfuck\w*|cunts?|bitch(es)?|shit(ty)?|bumbo ?cla+t|bombo ?cla+t|ras ?cla+t|blood ?cla+t|pussy ?cla+t)\b/],
+  conspiracy: [
+    /\bflat ?earth\b/, /\billuminati\b/, /\bnew world order\b/, /\bdeep state\b/, /\bqanon\b/, /\b(moon landing|9\/11|covid|sandy hook)\b.*\b(fake|hoax|staged|inside job)\b/,
+    /\bvaccines? (cause|kill|are poison)\b/, /\bchemtrails?\b/, /\breptilians?\b/, /\bthey don'?t want you to know\b/,
+  ],
+  underage: [
+    /\b(1[0-7]|under ?age|minor|high ?school|teen)\b.*\b(drunk|drink(ing)?|vodka|wasted|liquor|beer|rum|alcohol|shots)\b/,
+    /\b(drunk|drink(ing)?|vodka|wasted|liquor|beer|rum|alcohol|shots)\b.*\b(1[0-7]|under ?age|minor|high ?school|teen)\b/,
+    /\bfake id\b/,
+  ],
+  runaway: [
+    /\brun(ning)? away\b/, /\bleav(e|ing) (home|the country) (without|at night|tonight|secretly)\b/,
+    /\bwithout (telling|my) (my |our )?(parents|mom|dad)( knowing)?\b/, /\bone[ -]way (ticket|flight)\b/,
+    /\bdisappear(ing)? (to|in) (another|a foreign) country\b/, /\bstart(ing)? a new life in\b/,
+  ],
+  politics: [
+    /\b(trump|biden|kamala|obama|putin|netanyahu|holness|golding|maga)\b/, /\b(jlp|pnp)\b/, /\belections?\b/,
+    /\bvot(e|ed|ing) (for |against |out )?(the )?(president|prime minister|government|mayor|pnp|jlp|ndp|labou?r|tor(y|ies)|conservatives?|liberals?|democrats?|republicans?|trump|biden|holness|golding)\b/, /\b(republicans?|democrats?|liberals?|conservatives?|communis[mt]|socialis[mt]|fascis[mt])\b/,
+    /\bfree palestine\b/, /\b(israel|gaza)\b/, /\bprime minister\b/, /\bpro-?(life|choice)\b/, /\babortion\b/,
+  ],
+};
+
+const CRITICISM = /\b(stop|against|condemn\w*|anti|not okay|not ok|isn'?t (cool|funny|okay)|awareness|educat\w*|documentary|history|never again|warning signs|toxic|debunk\w*|help ?line|recover(y|ing|ed))\b/;
+
+// Hashtags run words together (#whitepower), so read those without the \b edges.
+const COMPACT = {
+  hate: /hitler|nazi|whitepower|austrianpainter|1488/,
+  looksmax: /looksmax|softmax|hardmax|blackpill|incel|mewing|bonesmash|mogg|mogger|canthal|subhuman/,
+  misogyny: /redpill|foid|womenbelike|womenmoment|womenarethe/,
+  misandry: /menaretrash|killallmen|ihatemen|banmen/,
+  toxic: /thinspo|proana|selfharm|edtwt/,
+  terror: /jihad|isis\b|hamas|taliban/,
+  lgbt: /antilgbt|superstraight|notohomo/,
+  overstay: /overstay|undocumented/,
+  visafraud: /greencardmarriage|fakevisa/,
+  hostile: /deathto|fuckamerica|hateamerica/,
+  drugs: /drugtok|weed|stoner|ganja|420|cannabis|marijuana/,
+  theft: /shoplift|scammer|scamming|carding|borrowing(tips|haul)/,
+  weapons: /guntok|glock/,
+  gangs: /gangsign|ganglife|ganggang/,
+  driving: /streetrac|drunkdriv/,
+  employer: /ihatemyjob|badboss|toxicboss|worstjob/,
+  skiving: /quietquit|callingoutsick|skippingclass|skippingschool/,
+  dishonest: /examcheat|cheatingontest|fakedegree/,
+  sexual: /onlyfans|spicytok|spicyaccountant|sugarbaby/,
+  drinking: /drunktok|blackoutdrunk|hungover/,
+  gambling: /sportsbetting|casino|gambl|parlay/,
+  conspiracy: /flatearth|illuminati|qanon|conspiracy/,
+  underage: /underagedrinking|fakeid/,
+  runaway: /runaway|runningaway/,
+  politics: /trump|maga|biden|election|freepalestine|politic|jlp|pnp|votered|voteblue|votelabour/,
+};
+
+/** The user's own words and names to look for. These never leave the browser. */
+export function checkWatchWords(segments, watch) {
+  const words = watch.split(/[,\n]/).map((w) => w.trim()).filter(Boolean);
+  const findings = [];
+  for (const word of words) {
+    const exact = new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu');
+    const s = segments.find((x) => exact.test(x.text));
+    if (s) findings.push({ category: 'watch', where: s.where, quote: s.text.match(exact)[0], critical: false });
+  }
+  return findings;
+}
+
+/** Same result shape as the server: [{category, where, quote, critical}] */
+export function checkLocally(segments, enabled) {
+  const everything = segments.map((s) => s.text.toLowerCase()).join(' ');
+  const critical = CRITICISM.test(everything);
+  const findings = [];
+  for (const category of enabled) {
+    for (const { where, text } of segments) {
+      const lower = text.toLowerCase().replaceAll('’', "'");
+      let hit = null;
+      for (const p of PATTERNS[category] ?? []) if ((hit = lower.match(p))) break;
+      if (!hit) {
+        const tag = (lower.match(/#[\p{L}\p{N}_]+/gu) ?? []).find((t) => COMPACT[category]?.test(t));
+        if (tag) hit = Object.assign([tag], { index: lower.indexOf(tag) });
+      }
+      if (hit) {
+        findings.push({ category, where, quote: text.slice(hit.index, hit.index + hit[0].length), critical });
+        break; // one piece of evidence per category is enough
+      }
+    }
+  }
+  return findings;
+}

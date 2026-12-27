@@ -1,0 +1,167 @@
+// Everything that knows what TikTok's website looks like. When TikTok changes
+// its pages, this is the file to fix, usually just SELECTORS.
+import { sleep } from '../browser.js';
+import { NeedsPerson, findSpot, makeReport, readImages, readTranscript, readVideo, scrollThrough, usernameLike } from '../reader.js';
+
+const SELECTORS = {
+  repostTab: '[data-e2e="repost-tab"]',
+  repostItem: '[data-e2e="user-repost-item"]',
+  shareButton: '[data-e2e="share-icon"]',
+  repostButton: '[data-e2e="video-share-repost"]',
+  captcha: '.captcha_verify_container, .captcha-verify-container, #captcha-verify-container-main-page',
+};
+
+const LINK = /https?:\/\/(?:www\.|m\.)?tiktok\.com\/@([\w.-]+)\/(video|photo)\/(\d+)/g;
+
+function parseLinks(text) {
+  const found = new Map();
+  for (const [, author, kind, id] of text.replaceAll('\\/', '/').matchAll(LINK)) {
+    // Opening a slideshow's own /photo/ address says "Page not available"; its /video/ address works.
+    found.set(id, { id, author, kind, url: `https://www.tiktok.com/@${author}/video/${id}` });
+  }
+  return [...found.values()];
+}
+
+async function checkForCaptcha(tab) {
+  const blocked = await tab.run((sel) => {
+    const el = document.querySelector(sel);
+    return !!el && el.getBoundingClientRect().height > 0;
+  }, SELECTORS.captcha);
+  if (blocked) throw new NeedsPerson('TikTok is asking you to prove you’re a person.');
+}
+
+// ---------- finding reposts ----------
+
+async function list(tab, username, onProgress) {
+  await tab.goto(`https://www.tiktok.com/@${username}?lang=en`);
+  const spot = await findSpot(tab, SELECTORS.repostTab);
+  if (!spot) {
+    await checkForCaptcha(tab);
+    throw new Error(`No Reposts tab on @${username}. Check the spelling, or paste your links instead.`);
+  }
+  await tab.click(spot);
+  await sleep(1200);
+  const collect = (sel, me) => {
+    const tiles = [...document.querySelectorAll(sel)];
+    const anchors = tiles.length
+      ? tiles.flatMap((t) => [...t.querySelectorAll('a[href]')])
+      // No marked tiles: take any post link that isn't this person's own post.
+      : [...document.querySelectorAll('a[href*="/video/"], a[href*="/photo/"]')]
+          .filter((a) => !a.href.toLowerCase().includes(`/@${me.toLowerCase()}/`));
+    return anchors.map((a) => a.href);
+  };
+  return scrollThrough(tab, collect, [SELECTORS.repostItem, username], parseLinks, onProgress, () => checkForCaptcha(tab));
+}
+
+// ---------- reading one repost ----------
+
+// Runs inside the page. TikTok ships the post's details as JSON in the HTML.
+function pageDetails(id) {
+  const script = document.querySelector('#__UNIVERSAL_DATA_FOR_REHYDRATION__');
+  let post = null;
+  if (script) {
+    const stack = [JSON.parse(script.textContent)];
+    while (stack.length && !post) {
+      const value = stack.pop();
+      if (!value || typeof value !== 'object') continue;
+      if (value.id === id && 'desc' in value) post = value;
+      else stack.push(...Object.values(value));
+    }
+  }
+  const video = document.querySelector('video');
+  const slides = [...document.querySelectorAll('.swiper-slide img')].map((i) => i.src);
+  if (!post && !(video?.readyState >= 1) && !slides.length) return null;
+  const images = (post?.imagePost?.images ?? []).map((i) => i.imageURL?.urlList?.[0]).filter(Boolean);
+  const subs = post?.video?.subtitleInfos ?? [];
+  const sub = subs.find((s) => /^en/i.test(s.LanguageCodeName ?? '')) ?? subs[0];
+  return {
+    caption: post?.desc ?? document.querySelector('[data-e2e="browse-video-desc"]')?.innerText ?? '',
+    hashtags: (post?.textExtra ?? []).map((t) => t.hashtagName).filter(Boolean),
+    stickers: (post?.stickersOnItem ?? []).flatMap((s) => s.stickerText ?? []),
+    cover: post?.video?.cover || images[0] || null,
+    transcriptUrl: sub?.Url ?? null,
+    images: images.length ? images : [...new Set(slides)],
+  };
+}
+
+async function read(tab, item, ocr) {
+  await tab.goto(`${item.url}?lang=en`);
+  const details = await tab.waitFor(pageDetails, [item.id]);
+  await checkForCaptcha(tab);
+  if (!details) throw new Error('The post didn’t load. It may be deleted or private.');
+
+  const report = makeReport();
+  report.add('Caption', details.caption);
+  report.add('Hashtags', details.hashtags.map((t) => `#${t}`).join(' '));
+  details.stickers.forEach((t) => report.add('On screen', t));
+  if (details.transcriptUrl) await readTranscript(tab, details.transcriptUrl, report);
+  if (details.images.length) await readImages(tab, details.images, ocr, report);
+  else if (item.kind === 'photo') report.gaps.push('slides');
+  else await readVideo(tab, ocr, report);
+  return { caption: details.caption, cover: details.cover, segments: report.segments, gaps: report.gaps };
+}
+
+// ---------- taking a repost down ----------
+
+// Runs inside the page. The same button adds and removes a repost, so the label
+// decides everything: a bare "Repost" means it is NOT reposted and must never
+// be clicked.
+function repostButton(sel) {
+  const el = document.querySelector(sel);
+  const r = el?.getBoundingClientRect();
+  if (!r?.width) return null;
+  const label = `${el.innerText} ${el.getAttribute('aria-label') ?? ''}`.trim();
+  const state = /remove|undo|reposted|unrepost/i.test(label) ? 'reposted'
+    : /^(repost\s*)+$/i.test(label) ? 'not-reposted' : 'unknown';
+  return { state, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+}
+
+async function openShareMenu(tab) {
+  const share = await findSpot(tab, SELECTORS.shareButton);
+  await checkForCaptcha(tab);
+  if (!share) throw new Error('Couldn’t find the Share button.');
+  // Hovering can be enough to open the menu, and a click would then close it.
+  await tab.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: share.x, y: share.y });
+  let button = await tab.waitFor(repostButton, [SELECTORS.repostButton], 1200);
+  if (!button) {
+    await tab.click(share);
+    button = await tab.waitFor(repostButton, [SELECTORS.repostButton], 4000);
+  }
+  if (!button) throw new Error('No repost button in the Share menu. Are you signed in to TikTok in this browser?');
+  return button;
+}
+
+async function remove(tab, item) {
+  const url = `${item.url}?lang=en`;
+  await tab.goto(url);
+  const button = await openShareMenu(tab);
+  if (button.state === 'not-reposted') return;
+  if (button.state === 'unknown') throw new Error('Couldn’t tell whether this is still reposted.');
+  await tab.click(button);
+  await sleep(1200);
+  await checkForCaptcha(tab);
+  // Reload and look again, rather than trusting that the click worked.
+  await tab.goto(url);
+  if ((await openShareMenu(tab)).state !== 'not-reposted') {
+    throw new Error('TikTok still shows this as reposted.');
+  }
+}
+
+export default {
+  id: 'tiktok',
+  name: 'TikTok',
+  note: 'Reposts',
+  home: 'https://www.tiktok.com',
+  noun: 'repost',
+  headline: 'See what your reposts say about you',
+  intro: 'Backscroll goes through your TikTok reposts one by one and reads the captions, hashtags, speech transcripts and the words inside the videos and slideshows. You decide what comes down.',
+  placeholder: '@yourname',
+  cleanUsername: usernameLike(/^[\w.]{2,24}$/),
+  parseLinks,
+  list,
+  read,
+  remove,
+  removeVerb: 'Unrepost',
+  removedLabel: 'Unreposted',
+  removeExplain: 'Backscroll will open each one and click “Remove repost” in this browser, one after another. The original videos aren’t affected, but you can’t undo this in one go.',
+};

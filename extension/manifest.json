@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Backscroll",
+  "version": "0.1.0",
+  "description": "Check your own reposts and posts for things you wouldn't want tied to your name, and take them down.",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "debugger",
+    "storage",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "https://*.tiktok.com/*",
+    "https://*.tiktokcdn.com/*",
+    "https://*.tiktokcdn-us.com/*",
+    "https://*.tiktokcdn-eu.com/*",
+    "https://x.com/*",
+    "https://*.twimg.com/*",
+    "https://*.instagram.com/*",
+    "https://*.cdninstagram.com/*",
+    "https://*.fbcdn.net/*",
+    "https://*.youtube.com/*",
+    "https://*.reddit.com/*",
+    "https://*.redd.it/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Open Backscroll"
+  },
+  "icons": {
+    "128": "icons/128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

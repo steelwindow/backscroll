@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Backscroll</title>
+  <link rel="icon" href="icons/128.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <nav class="rail" aria-label="Platforms">
+    <p class="brand"><img src="icons/128.png" alt="" width="34" height="34">Backscroll</p>
+    <ul id="platforms"></ul>
+    <div class="rail-foot">
+      <button id="open-settings">License key</button>
+      <button id="open-data">Your data</button>
+    </div>
+  </nav>
+  <main id="main"></main>
+
+  <dialog id="settings">
+    <form method="dialog">
+      <h2>License key</h2>
+      <p>A key gets you the Claude check, which understands context and slang, and reads several posts at once.</p>
+      <label>Key <input name="key" autocomplete="off" spellcheck="false" placeholder="bs_…"></label>
+      <label>Server <input name="server" type="url" placeholder="https://…"></label>
+      <label class="check"><input type="checkbox" name="claude"><span></span></label>
+      <p class="fine">Videos, pictures, links and your username aren’t sent. You can turn this off at any time. <a href="privacy.html" target="_blank">Privacy notice</a></p>
+      <p class="form-error" role="alert"></p>
+      <div class="actions">
+        <button value="cancel" class="quiet" formnovalidate>Cancel</button>
+        <button value="save" class="primary">Save key</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2></h2>
+      <p class="explain"></p>
+      <p class="caution"></p>
+      <div class="actions">
+        <button value="cancel" class="quiet">Cancel</button>
+        <button value="go" class="danger"></button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
