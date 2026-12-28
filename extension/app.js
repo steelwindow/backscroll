@@ -20,10 +20,10 @@ const PLATFORMS = [tiktok, instagram, x, youtube, reddit];
 // How far the AI looks. Each step costs one more check. Fewer posts per request
 // means more attention for each.
 const DEPTHS = [
-  { name: 'Word match', about: 'Looks for words and phrases, on this computer. Expect some false alarms and misses.' },
-  { name: 'Quick', batch: 10, about: 'An AI reads each post for meaning, so jokes and slang are judged better.' },
-  { name: 'Careful', batch: 5, about: 'The AI takes longer over each post, for things that are hinted at.' },
-  { name: 'Deep', batch: 3, about: 'The AI thinks hardest about each post, for irony, coded phrases and mixed messages. The slowest.' },
+  { name: 'Word match', about: 'Finds words and phrases. Some false alarms.' },
+  { name: 'Quick', batch: 10, about: 'An AI reads for meaning.' },
+  { name: 'Careful', batch: 5, about: 'The AI takes longer and catches hints.' },
+  { name: 'Deep', batch: 3, about: 'Thinks hardest, for irony and coded phrases.' },
 ];
 const PRICE = {
   monthly: ['US$5 a month', '4 AI checks. Covers 31 days. Doesn’t renew by itself.'],
@@ -37,6 +37,7 @@ const state = {
   view: 'scan', // scan | sent | help | account | data
   account: null, // what the server last said, see src/api.js
   signIn: { mode: 'signup', email: '', problem: '' }, // signup | signin | reset | code
+  picking: false, // the list of things to look for is open
   help: { path: [], problem: '' }, // topics opened so far
   sent: { items: [], checked: 0, name: '', notice: '' },
   busy: null, // null | {platform, kind: 'finding' | 'reading' | 'removing'}
@@ -452,8 +453,8 @@ function sentScreen() {
   const done = sent.checked > 0;
   return [
     hero(h('div', {},
-      h('h1', { 'aria-live': 'polite' }, checking ? `Checked ${sent.checked.toLocaleString()} so far` : !done ? 'Check your comments and DMs'
-        : flagged.length ? `${flagged.length.toLocaleString()} to look at` : sent.items.length ? 'All sorted' : 'Nothing flagged'),
+      done || checking ? h('h1', { className: 'count', 'aria-live': 'polite' }, bigNumber(checking ? `Checked ${sent.checked.toLocaleString()} so far`
+        : flagged.length ? `${flagged.length.toLocaleString()} to look at` : sent.items.length ? 'All sorted' : 'Nothing flagged')) : title('Check your comments', 'and DMs'),
       h('p', { className: 'lede' }, done ? `${sent.checked.toLocaleString()} comments, messages and posts that you wrote were checked on this computer.`
         : 'Each site will give you a copy of everything you’ve written there. Backscroll checks your side of it, on this computer. What other people sent you is skipped.'),
       sent.notice && h('p', { className: 'notice', role: 'alert' }, sent.notice),
@@ -504,18 +505,18 @@ function sentCard(item) {
 
 // ---------- screens ----------
 
-/** The dark band at the top of every screen. */
+/** The yellow band at the top of every screen. */
 const hero = (...children) => h('header', { className: 'hero' }, children);
+/** A headline whose second part is as big as it can be. */
+const title = (small, big) => h('h1', { className: big.length > 8 ? 'long' : '' }, h('span', {}, small), ' ', h('b', {}, big));
 
-/** Five clips being checked: a light passes over them and one turns red. */
+/** A feed hanging from the top of the page. The red post drops out of it. */
 let played = false; // only animate once per visit, not on every redraw
-const phones = () => {
-  const el = h('div', { className: played ? 'phones' : 'phones play', 'aria-hidden': 'true' },
-  [1, 2, 3, 4, 5].map((n) => h('div', { className: `phone p${n}` }, h('i'), h('i'), h('i'))), h('div', { className: 'beam' }));
-  if (!played) setTimeout(() => { played = true; }, 2000);
+const feed = () => {
+  const el = h('div', { className: played ? 'feed' : 'feed play', 'aria-hidden': 'true' }, h('i'), h('i'), h('i', { className: 'found' }), h('i'));
+  if (!played) setTimeout(() => { played = true; }, 1500);
   return el;
 };
-
 
 function go(view) {
   state.view = view;
@@ -533,13 +534,13 @@ function render() {
         id: `nav-${p.id}`,
         ...(p.id === state.platform && state.view === 'scan' && { 'aria-current': 'page' }),
         onclick: () => { state.platform = p.id; go('scan'); },
-      }, icon(p.id), h('span', {}, p.name, h('small', {}, p.note)))),
+      }, p.name)),
     ),
     h('li', {}, h('button', {
       id: 'nav-sent',
       ...(state.view === 'sent' && { 'aria-current': 'page' }),
       onclick: () => go('sent'),
-    }, icon('sent'), h('span', {}, 'Comments and DMs', h('small', {}, 'From your data download')))),
+    }, 'Comments and DMs')),
   );
   const platform = PLATFORMS.find((p) => p.id === state.platform);
   const scan = state.scans[platform.id];
@@ -594,8 +595,8 @@ function welcome() {
   }, 'Agree and continue');
   const fact = (name, text) => [h('dt', {}, name), h('dd', {}, text)];
   return [
-    hero(h('div', {}, h('h1', {}, 'Before Backscroll reads anything'),
-      h('p', { className: 'lede' }, 'Backscroll looks through your own public posts and reposts for things you may not want tied to your name. Here is what that involves.')), phones()),
+    hero(h('div', {}, title('Before Backscroll', 'reads anything'),
+      h('p', { className: 'lede' }, 'Backscroll looks through your own public posts and reposts for things you may not want tied to your name. Here is what that involves.')), feed()),
     h('dl', { className: 'facts' },
       fact('What it reads', 'Captions, hashtags, transcripts, and words shown in videos and pictures you’ve posted or reposted. Not saves or likes. Comments and private messages only if you choose to give it a copy of your data.'),
       fact('Where it goes', 'Nowhere. Everything is read on this computer, unless you later turn on the AI check, which asks you first. Comments and messages are never sent.'),
@@ -627,7 +628,7 @@ function yourData() {
     location.reload();
   };
   return [
-    hero(h('div', {}, h('h1', {}, 'Your data'),
+    hero(h('div', {}, title('Your', 'data'),
       h('p', { className: 'lede' }, 'Your results are only in this browser. Your email, plan and credits are on our server. There are no cookies.'))),
     h('h2', {}, 'What you agreed to'),
     h('dl', { className: 'facts' }, Object.values(consent).map((r) => [h('dt', {}, when(r)), h('dd', {}, r.text)])),
@@ -654,7 +655,6 @@ const PRESETS = [
   { id: 'all', name: 'Everything', ids: CATEGORIES.map((c) => c.id).filter((id) => id !== 'language') },
   { id: 'travel', name: 'Travel and visas', ids: CATEGORIES.filter((c) => c.matters.includes('travel')).map((c) => c.id) },
   { id: 'work', name: 'Jobs and school', ids: CATEGORIES.filter((c) => c.matters.includes('work') && c.id !== 'language').map((c) => c.id) },
-  { id: 'none', name: 'Clear all', ids: [] },
 ];
 const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 const onlyIn = (ids, preset) => sameSet(ids, PRESETS.find((p) => p.id === preset).ids);
@@ -674,7 +674,7 @@ function lookFor() {
         draw();
       },
     });
-    return h('label', { className: `category${locked ? ' locked' : ''}` }, icon(c.id), h('span', {}, c.name, h('small', {}, locked ? 'Needs the AI check' : c.hint)), box);
+    return h('label', { className: 'check' }, box, h('span', {}, c.name, h('small', {}, locked ? 'Needs the AI check' : c.hint)));
   };
   const watch = h('input', { id: 'watch', value: settings.watch, autocomplete: 'off', oninput: () => { settings.watch = watch.value; save(); } });
   return h('fieldset', {},
@@ -684,10 +684,13 @@ function lookFor() {
       onclick: () => { settings.off = CATEGORIES.map((c) => c.id).filter((c) => !ids.includes(c)); save(); draw(); },
     }, name))),
     onlyIn(chosen, 'travel') && h('p', { className: 'fine' }, 'Visa forms can ask for every account you’ve used, including deleted ones. Taking posts down doesn’t change that, so list your accounts truthfully. Leaving one out can count as lying on the form.'),
-    GROUPS.map((group) => [
-      h('h3', {}, group.name),
-      h('div', { className: 'categories' }, group.categories.map(categoryCard)),
-    ]),
+    h('details', { open: state.picking, ontoggle: (e) => { state.picking = e.target.open; } },
+      h('summary', { id: 'pick' }, `Choose them yourself (${enabledCategories().length} of ${CATEGORIES.length} on)`),
+      h('button', { type: 'button', id: 'preset-none', className: 'link-button', onclick: () => { settings.off = CATEGORIES.map((c) => c.id); save(); draw(); } }, 'Turn them all off'),
+      GROUPS.map((group) => [
+        h('h3', {}, group.name),
+        h('div', { className: 'categories' }, group.categories.map(categoryCard)),
+      ])),
     h('label', { className: 'watch' }, 'Your own watch words', watch,
       h('small', {}, 'Names, schools, places or slang you don’t want tied to you. Separate them with commas. These never leave this browser.')));
 }
@@ -712,7 +715,7 @@ function depthPicker() {
   const { settings, consent, account } = state;
   const adult = isAdult(consent);
   const level = depth();
-  const slider = h('input', { type: 'range', id: 'depth', min: 0, max: DEPTHS.length - 1, step: 1, value: level, disabled: !adult || !!state.busy, 'aria-valuetext': DEPTHS[level].name, 'aria-describedby': 'depth-cost', oninput: () => { settings.depth = Number(slider.value); save(); draw(); } });
+  const slider = h('input', { type: 'range', id: 'depth', min: 0, max: DEPTHS.length - 1, step: 1, value: level, disabled: !adult || !!state.busy, 'aria-valuetext': `${DEPTHS[level].name}. ${DEPTHS[level].about}`, 'aria-describedby': 'depth-cost', oninput: () => { settings.depth = Number(slider.value); save(); draw(); } });
   const cost = level && account ? costOf(level) : null;
   const agree = h('input', { type: 'checkbox', id: 'agree-claude', checked: isCurrent(consent.claude), onchange: () => {
     if (agree.checked) consent.claude = record(CLAUDE);
@@ -720,11 +723,13 @@ function depthPicker() {
     save();
     draw();
   } });
-  return h('div', { className: 'depth' },
-    h('label', { htmlFor: 'depth' }, 'Depth'),
-    slider,
-    h('div', { className: 'stops', 'aria-hidden': 'true' }, DEPTHS.map((d, i) => h('span', { className: i === level ? 'on' : '' }, d.name))),
-    h('p', {}, DEPTHS[level].about),
+  return h('section', { className: 'depth' },
+    h('label', { htmlFor: 'depth' }, 'Depth: how hard should it look?'),
+    h('div', { className: 'dial' }, slider,
+      // The slider does the same for keyboards and screen readers.
+      h('div', { className: 'stops', 'aria-hidden': 'true' }, DEPTHS.map((d, i) => h('p', {
+        className: i === level ? 'on' : '', onclick: () => { if (slider.disabled) return; settings.depth = i; save(); draw(); },
+      }, h('b', {}, d.name), h('span', {}, d.about))))),
     h('p', { className: 'price', id: 'depth-cost', 'aria-live': 'polite' },
       !adult ? 'The AI check is for people 18 and over, so scans stay on this computer.'
       : !level ? 'Free, however often you scan.'
@@ -746,8 +751,9 @@ function setup(platform, scan) {
     draw();
   } });
 
+  const steps = depth();
+  const price = !steps ? ', free' : state.account ? ` for ${costOf(steps).uses}` : '';
   return [
-    hero(h('div', {}, h('h1', {}, platform.headline), h('p', { className: 'lede' }, platform.intro)), phones()),
     h('form', {
       className: 'setup',
       onsubmit: (e) => {
@@ -759,18 +765,24 @@ function setup(platform, scan) {
         find(platform, name);
       },
     },
-      h('div', { className: 'scan-box' },
-        h('label', {}, `${platform.name} name`, username),
-        h('button', { className: 'primary', disabled: !ready }, `Scan my ${platform.noun}s`)),
+      hero(h('div', {}, title(...platform.headline), h('p', { className: 'lede' }, platform.intro),
+        h('div', { className: 'scan-box' },
+          h('label', {}, `Your ${platform.name} name`, username),
+          h('button', { className: 'primary', disabled: !ready }, `Scan my ${platform.noun}s${price}`)),
+        scan.notice && h('p', { className: 'notice', role: 'alert' }, scan.notice),
+        steps > 0 && !claudeOn() && h('p', { className: 'notice', id: 'agree-first' }, 'To use the AI, tick “I agree” under Depth first.'),
+        h('p', { className: 'fine' }, `Sign in to ${platform.name} in this browser first. Backscroll only scans the account you’re signed in to.`)), feed()),
       depthPicker(),
+      lookFor(),
       platform.canRemoveEvery && h('label', { className: 'check auto' }, auto, h('span', {}, `${platform.removeVerb} everything flagged as soon as the scan ends (Pro)`,
         h('small', {}, 'You won’t be asked to check them first, and some will be false alarms. Any that seem to criticise something are left for you.'))),
-      scan.notice && h('p', { className: 'notice', role: 'alert' }, scan.notice),
-      lookFor(),
-      h('p', { className: 'fine' }, `Sign in to ${platform.name} in this browser first. Backscroll only scans the account you’re signed in to. Backscroll never asks for your ${platform.name} password. It opens a second tab and moves through ${platform.name} there. Chrome shows a “started debugging” bar while it works. ${platform.name}’s terms don’t allow automated browsing, so there is some risk to your account.`),
+      h('p', { className: 'fine' }, `Backscroll never asks for your ${platform.name} password. It opens a second tab and moves through ${platform.name} there. Chrome shows a “started debugging” bar while it works. ${platform.name}’s terms don’t allow automated browsing, so there is some risk to your account.`),
     ),
   ];
 }
+
+/** Makes the first number in a headline huge. */
+const bigNumber = (text) => text.split(/(\d[\d,]*)/).map((part, i) => (i === 1 ? h('b', {}, part) : part));
 
 function headline(platform, { items }) {
   const busy = state.busy?.platform === platform.id ? state.busy.kind : null;
@@ -799,13 +811,12 @@ function results(platform, scan) {
   const left = by('waiting').length;
   const done = items.length - left - by('reading').length;
 
-  const title = headline(platform, scan);
   const jump = (item) => document.getElementById(`r-${item.id}`)?.scrollIntoView({ behavior: 'smooth' });
   const names = { waiting: 'Not read yet', reading: 'Reading', clear: 'Nothing flagged', flagged: 'Flagged', failed: 'Not fully read', removed: platform.removedLabel, kept: 'Kept' };
 
   return [
     hero(h('div', {},
-    h('h1', { 'aria-live': 'polite' }, title),
+    h('h1', { className: 'count', 'aria-live': 'polite' }, bigNumber(headline(platform, scan))),
     busy && h('p', { className: 'lede' }, `Backscroll is working in the ${platform.name} tab next to this one. Leave both open. You can use other tabs in the meantime.`),
     busy === 'reading' && h('progress', { max: items.length, value: done, 'aria-label': 'Reading' }),
     scan.notice && h('p', { className: 'notice', role: 'alert' }, scan.notice),
@@ -843,10 +854,11 @@ function breakdown(flagged) {
     .sort((a, b) => b[1] - a[1]);
   return h('section', { className: 'breakdown' },
     h('h2', {}, 'What came up'),
+    // The more often it came up, the heavier the word.
     h('ul', {}, counts.map(([id, n]) => {
-      const bar = h('span', { className: 'bar' });
-      bar.style.width = `${(n / counts[0][1]) * 100}%`;
-      return h('li', {}, icon(id), h('span', {}, categoryName(id)), h('span', { className: 'track' }, bar), h('b', {}, n.toLocaleString()));
+      const name = h('span', {}, categoryName(id));
+      name.style.fontWeight = 300 + Math.round((500 * n) / counts[0][1]);
+      return h('li', {}, name, h('b', {}, n.toLocaleString()));
     })));
 }
 
@@ -895,15 +907,15 @@ function card(platform, item) {
 // ---------- account ----------
 
 const SIGN_IN = {
-  signup: { title: 'Make your account', lede: 'You get 300 free credits, enough for three AI checks. Scanning with word match is always free.', button: 'Sign up', password: 'Choose a password (at least 8 characters)' },
-  signin: { title: 'Sign in', lede: 'This is your Backscroll account, not a social media one.', button: 'Sign in', password: 'Password' },
-  reset: { title: 'Choose a new password', lede: 'We’ll email you a code to confirm it’s you.', button: 'Email me a code', password: 'New password (at least 8 characters)' },
-  code: { title: 'Check your email', button: 'Confirm' },
+  signup: { title: ['Make your', 'account'], lede: 'You get 300 free credits, enough for three AI checks. Scanning with word match is always free.', button: 'Sign up', password: 'Choose a password (at least 8 characters)' },
+  signin: { title: ['Welcome back', 'Sign in'], lede: 'This is your Backscroll account, not a social media one.', button: 'Sign in', password: 'Password' },
+  reset: { title: ['Choose a new', 'password'], lede: 'We’ll email you a code to confirm it’s you.', button: 'Email me a code', password: 'New password (at least 8 characters)' },
+  code: { title: ['Check your', 'email'], button: 'Confirm' },
 };
 
 function signInScreen() {
   const { signIn } = state;
-  const { title, lede, button, password } = SIGN_IN[signIn.mode];
+  const { title: words, lede, button, password } = SIGN_IN[signIn.mode];
   const to = (mode) => () => { Object.assign(signIn, { mode, problem: '' }); render(); };
   const email = h('input', { id: 'email', type: 'email', required: true, value: signIn.email, autocomplete: 'email', oninput: () => { signIn.email = email.value; } });
   const secret = signIn.mode === 'code'
@@ -932,7 +944,7 @@ function signInScreen() {
     draw();
   };
   return [
-    hero(h('div', {}, h('h1', {}, title), h('p', { className: 'lede' }, lede ?? `If ${signIn.email} can be used, a 6-digit code is on its way there. It lasts 15 minutes.`)), phones()),
+    hero(h('div', {}, title(...words), h('p', { className: 'lede' }, lede ?? `If ${signIn.email} can be used, a 6-digit code is on its way there. It lasts 15 minutes.`)), feed()),
     h('form', { className: 'consent sign-in', onsubmit: submit },
       signIn.mode !== 'code' && h('label', {}, 'Email', email),
       h('label', {}, password ?? 'Code', secret),
@@ -968,7 +980,7 @@ function accountScreen() {
   };
   const row = (name, ...value) => [h('dt', {}, name), h('dd', {}, value)];
   return [
-    hero(h('div', {}, h('h1', {}, 'Account'), account && h('p', { className: 'lede' }, account.email))),
+    hero(h('div', {}, title('Your', 'account'), account && h('p', { className: 'lede' }, account.email))),
     !account && h('p', { className: 'notice' }, 'Couldn’t load your account. Check your connection, then open this page again.'),
     account && h('dl', { className: 'facts', id: 'plan' },
       row('Plan', PLAN_NAMES[account.plan], account.until && `, until ${new Date(account.until).toLocaleDateString([], { dateStyle: 'long' })}`),
@@ -1016,7 +1028,7 @@ function helpScreen() {
   const asked = account?.refunds.some((r) => r.status === 'open');
   const options = topic ? topic.next : START;
   return [
-    hero(h('div', {}, h('h1', {}, 'Help'), h('p', { className: 'lede' }, 'Pick a question. The answers are written in advance, so this isn’t a person or an AI.'))),
+    hero(h('div', {}, title('Get', 'help'), h('p', { className: 'lede' }, 'Pick a question. The answers are written in advance, so this isn’t a person or an AI.'))),
     h('div', { className: 'chat' },
       h('p', { className: 'says' }, 'Hi. What do you need help with?'),
       help.path.map((id) => h('div', { className: 'turn', tabIndex: -1 },
@@ -1048,7 +1060,6 @@ for (const [id, scan] of Object.entries(saved.scans ?? {})) {
 }
 if (state.settings.token) await refreshAccount().catch(() => {}); // works offline too
 render();
-for (const name of ['help', 'account', 'data']) $(`#nav-${name}`).prepend(icon(name));
 
 fillFooter($('footer'));
 $('#cookie-notice').hidden = !state.settings.cookieNotice;

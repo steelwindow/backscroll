@@ -41,7 +41,7 @@ Backscroll can't delete these for you. It shows where each one is and how to rem
 
 ## What it looks for
 
-34 categories in five groups: hate and prejudice, visas and borders, crime and safety, jobs and school, and ideas and opinions. Presets pick the ones that matter for travel or for jobs. They're defined in `extension/src/rules.js`, with the instructions Claude gets in `server/schema.js`.
+35 categories in five groups: hate and prejudice, visas and borders, crime and safety, jobs and school, and ideas and opinions. Presets pick the ones that matter for travel or for jobs. They're defined in `extension/src/rules.js`, with the instructions Claude gets in `server/schema.js`.
 
 These are things visa officers and employers may look at, not a list of what's illegal. Taking a post down doesn't remove the duty to list your accounts truthfully on a visa form.
 
