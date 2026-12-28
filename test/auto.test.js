@@ -1,17 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { goPro, scan, start } from './harness.js';
+import { scan, start } from './harness.js';
 import { log } from './sites.js';
 
-test('Pro can scan and unrepost in one go, without anyone watching', { timeout: 60_000 }, async (t) => {
+test('it can scan and unrepost in one go, without anyone watching', { timeout: 60_000 }, async (t) => {
   const { app, stop } = await start();
   t.after(stop);
-  await app.locator('#auto').click();
-  await app.getByRole('heading', { name: 'Unrepost all is part of Pro' }).waitFor();
-  await app.locator('#pro').getByRole('button', { name: 'Close' }).click();
-  await app.locator('#auto:not(:checked)').waitFor();
-
-  await goPro(app);
   await app.locator('#auto').click();
   await app.waitForFunction(async () => (await chrome.storage.local.get('scans')).scans.tiktok.auto);
   await scan(app, 'tiktok', 'me');

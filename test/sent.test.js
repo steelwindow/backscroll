@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { sentBy } from '../extension/src/sent.js';
-import { goPro, start } from './harness.js';
+import { start } from './harness.js';
 
 const file = (name, data) => new File([typeof data === 'string' ? data : JSON.stringify(data)], name);
 const said = (list) => list.map((m) => `${m.service} ${m.kind} ${m.chat}: ${m.text}`);
@@ -77,10 +77,6 @@ test('comments and DMs: agreed to separately, and honest about what deleting doe
   t.after(stop);
   const shot = (name) => process.env.SHOTS && app.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true });
   await app.locator('#nav-sent').click();
-  await shot('sent-free');
-  assert.equal(await app.locator('#sent-files').count(), 0, 'part of Pro');
-  assert.match(await app.locator('#sent-pro').innerText(), /US\$5 a month[\s\S]*US\$20 once/, 'with the price up front');
-  await goPro(app);
   await shot('sent-setup');
   assert.equal(await app.locator('#sent-files').isDisabled(), true);
   await app.locator('#agree-sent').check();

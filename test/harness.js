@@ -1,7 +1,6 @@
 // Loads the real extension in a real Chromium, with the sites' names pointed at sites.js.
-import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -35,23 +34,36 @@ export async function serve(port = 0) {
   return { server, dir };
 }
 
-process.env.BACKSCROLL_DATA ??= join(mkdtempSync(join(tmpdir(), 'backscroll-')), 'accounts.json');
-const { makeServer } = await import('../server/server.js');
-const { setPlan } = await import('../server/accounts.js');
-export const EMAIL = 'me@example.com';
-
-export async function signUp(app) {
-  await app.locator('#email').fill(EMAIL);
-  await app.locator('#password').fill('correct horse');
-  await app.locator('#enter').click();
-  await app.locator('#username').waitFor();
+/** Stands in for Chrome's own AI. status: what availability() says. answer({question, schema, system}) → its reply. */
+async function fakeAi(app, { status = 'available', answer }) {
+  await app.exposeFunction('fakeAnswer', async (question, schema) => JSON.stringify(await answer(JSON.parse(question), schema)));
+  await app.addInitScript((first) => {
+    let status = sessionStorage.fakeAi ?? first;
+    const session = () => ({
+      clone: async () => session(),
+      destroy() {},
+      prompt: (question, { responseConstraint, signal }) => Promise.race([
+        window.fakeAnswer(question, responseConstraint),
+        new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason))),
+      ]),
+    });
+    globalThis.LanguageModel = {
+      availability: async () => status,
+      create: async ({ monitor }) => {
+        if (status === 'downloadable') {
+          if (!navigator.userActivation.isActive) throw new DOMException('needs a click', 'NotAllowedError');
+          monitor?.({ addEventListener: (_, tell) => setTimeout(() => tell({ loaded: 0.4 }), 50) });
+          await new Promise((r) => setTimeout(r, 600));
+          sessionStorage.fakeAi = status = 'available';
+        }
+        return session();
+      },
+    };
+  }, status);
 }
 
-/** Opens the app on its own copy of our server, agrees, and signs up. */
-export async function start({ beforeConsent, signUp: joins = true, check = () => assert.fail('nothing should be sent to Claude'), mail = null } = {}) {
-  rmSync(process.env.BACKSCROLL_DATA, { force: true }); // nobody has an account yet
-  const ours = makeServer({ check, mail, tries: 1000 });
-  await new Promise((r) => ours.listen(0, '127.0.0.1', r));
+/** Opens the app and agrees. Without ai, the browser has none. */
+export async function start({ beforeConsent, ai } = {}) {
   const { server, dir } = await serve();
   const extension = fileURLToPath(new URL('../extension', import.meta.url));
   const browser = await chromium.launchPersistentContext(join(dir, 'profile'), {
@@ -70,30 +82,19 @@ export async function start({ beforeConsent, signUp: joins = true, check = () =>
   const app = await browser.newPage();
   app.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
   app.on('console', (m) => m.type() === 'error' && !/Estimating resolution/.test(m.text()) && console.log('CONSOLE', m.text()));
+  if (ai) await fakeAi(app, ai);
+  else await app.addInitScript(() => { delete globalThis.LanguageModel; });
   await app.goto(`chrome-extension://${new URL(worker.url()).host}/app.html`);
   const stop = async () => {
     await browser.close();
     server.close();
-    ours.close();
   };
-  await app.evaluate((server) => chrome.storage.local.set({ settings: { server } }), `http://127.0.0.1:${ours.address().port}`);
-  await app.reload();
   await beforeConsent?.(app);
   await app.locator('#cookie-ok').click();
   await app.locator('#age-adult').check();
   for (const box of await app.locator('.consent input[type=checkbox]:visible').all()) await box.check();
   await app.getByRole('button', { name: 'Agree and continue' }).click();
-  if (joins) await signUp(app);
   return { app, stop };
-}
-
-/** Puts the account on a paid plan, and waits for the app to notice. */
-export async function goPro(app, plan = 'lifetime') {
-  setPlan(EMAIL, plan);
-  const back = await app.locator('.rail [aria-current=page]').getAttribute('id');
-  await app.locator('#nav-account').click();
-  await app.locator('#plan').getByText('Pro,').waitFor();
-  await app.locator(`#${back}`).click();
 }
 
 export async function scan(app, platform, name) {

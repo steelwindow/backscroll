@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CATEGORIES, checkLocally } from '../extension/src/rules.js';
-import { CATEGORIES as SERVER } from '../server/schema.js';
+import { MEANINGS } from '../extension/src/ai.js';
+import { START, TOPICS } from '../extension/src/support.js';
 
 const all = CATEGORIES.map((c) => c.id);
 const found = (text) => checkLocally([{ where: 'Caption', text }], all).map((f) => f.category);
 
-test('the app and server know the same categories', () => {
-  assert.deepEqual(all, Object.keys(SERVER));
+test('the word lists and the AI know the same categories', () => {
+  assert.deepEqual(all, Object.keys(MEANINGS));
+});
+
+test('every help question leads somewhere, and every answer can be reached', () => {
+  const offered = [...START, ...Object.values(TOPICS).flatMap((x) => x.next)];
+  assert.deepEqual([...new Set(offered)].sort(), Object.keys(TOPICS).sort());
 });
 
 const HITS = {
@@ -20,7 +26,7 @@ const HITS = {
   language: 'fuck this', looksmax: 'mewing results', toxic: 'thinspo', politics: 'vote for the PNP', conspiracy: 'the moon landing was staged',
 };
 test('every category catches its example', () => {
-  for (const c of CATEGORIES) if (!c.claudeOnly) assert.ok(found(HITS[c.id]).includes(c.id), `${c.id}: ${HITS[c.id]}`);
+  for (const c of CATEGORIES) if (!c.aiOnly) assert.ok(found(HITS[c.id]).includes(c.id), `${c.id}: ${HITS[c.id]}`);
 });
 
 test('ordinary posts are left alone', () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { goPro, results, scan, start } from './harness.js';
+import { results, scan, start } from './harness.js';
 import { account, log } from './sites.js';
 
 const SHOTS = process.env.SHOTS; // folder for screenshots, if wanted
@@ -12,7 +12,7 @@ test('TikTok: scan, review, unrepost', { timeout: 90_000 }, async (t) => {
 
   await shot('setup');
   await scan(app, 'tiktok', '@me');
-  await app.locator('.reel .tile.reading').waitFor({ timeout: 20_000 });
+  await app.locator('.reel .tile.reading').first().waitFor({ timeout: 20_000 });
   await shot('reading');
   const cards = await results(app);
   await shot('results');
@@ -43,11 +43,6 @@ test('TikTok: scan, review, unrepost', { timeout: 90_000 }, async (t) => {
   account.tiktok = 'me';
   assert.deepEqual(log, []);
 
-  await app.locator('#remove-all').click();
-  await app.getByRole('heading', { name: 'Unrepost all is part of Pro' }).waitFor();
-  await shot('pro');
-  await app.locator('#pro').getByRole('button', { name: 'Close' }).click();
-  await goPro(app);
   await app.locator('#remove-all').click();
   await app.getByText('people may still have screenshots', { exact: false }).last().waitFor();
   assert.deepEqual((await app.locator('.choices label').allInnerTexts()).map((s) => s.match(/^.*?\d+/)[0]), ['The 4', 'All 5'], 'here every repost was flagged');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { goPro, results, scan, signUp, start } from './harness.js';
+import { results, scan, start } from './harness.js';
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
@@ -16,29 +16,23 @@ async function check(page, name) {
 }
 
 test('every screen passes the accessibility checks', { timeout: 60_000 }, async (t) => {
-  const { app, stop } = await start({ beforeConsent: (page) => check(page, 'welcome'), signUp: false });
+  const { app, stop } = await start({ beforeConsent: (page) => check(page, 'welcome'), ai: { status: 'downloadable', answer: () => ({ findings: [] }) } });
   t.after(stop);
-  await check(app, 'sign up');
-  await signUp(app);
   await check(app, 'setup');
   await app.locator('#nav-sent').click();
-  await check(app, 'comments and DMs, free');
-  await goPro(app);
-  await check(app, 'comments and DMs, Pro');
+  await check(app, 'comments and DMs');
   await app.locator('#nav-data').click();
   await check(app, 'your data');
-  await app.locator('#nav-account').click();
-  await check(app, 'account');
   await app.locator('#nav-help').click();
-  await app.locator('#ask-refund').first().click();
-  await app.locator('#ask-broken').click();
+  await app.locator('#ask-ai').first().click();
+  await app.locator('#ask-slow').click();
   await check(app, 'help');
   await app.locator('#nav-tiktok').click();
   await app.locator('#depth').fill('2');
-  await app.locator('#agree-claude').waitFor();
+  await app.locator('#get-ai').waitFor();
   await check(app, 'depth');
   await app.locator('#depth').fill('0');
-  await app.locator('#agree-claude').waitFor({ state: 'detached' });
+  await app.locator('#get-ai').waitFor({ state: 'detached' });
   await scan(app, 'tiktok', 'me');
   await results(app);
   await app.getByRole('button', { name: 'Keep', exact: true }).first().click();
@@ -48,11 +42,11 @@ test('every screen passes the accessibility checks', { timeout: 60_000 }, async 
   await app.locator('#confirm[open]').waitFor();
   await check(app, 'confirm');
   const base = app.url().replace('app.html', '');
-  for (const file of ['privacy', 'terms', 'refunds', 'cookies', 'licenses']) {
+  for (const file of ['privacy', 'terms', 'cookies', 'licenses']) {
     await app.goto(`${base}${file}.html`);
     await app.locator('.foot a').first().waitFor();
     await check(app, file);
-    for (const link of await app.locator('a[href]:not([href^=mailto])').evaluateAll((as) => as.map((a) => a.href))) {
+    for (const link of await app.locator('a[href]:not([href^=http])').evaluateAll((as) => as.map((a) => a.href))) {
       assert.equal(await app.evaluate((u) => fetch(u).then((r) => r.ok, () => false), link), true, `${file} links to ${link}`);
     }
   }
@@ -81,9 +75,9 @@ test('the whole flow works with only a keyboard', { timeout: 60_000 }, async (t)
   await results(app);
   await tabTo('#remove-all');
   await app.keyboard.press('Enter');
-  await app.locator('#pro[open]').waitFor();
+  await app.locator('#confirm[open]').waitFor();
   await app.keyboard.press('Escape');
-  await app.locator('#pro[open]').waitFor({ state: 'detached' });
+  await app.locator('#confirm[open]').waitFor({ state: 'detached' });
   await tabTo('#keep-1');
   await app.keyboard.press('Space');
   await app.locator('#unkeep-1').waitFor();

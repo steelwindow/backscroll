@@ -1,5 +1,5 @@
 // The free check: word lists, on this computer. Fast and private, but it can't
-// follow context, sarcasm or slang it hasn't seen. The Claude check does that.
+// follow context, sarcasm or slang it hasn't seen. The AI check does that.
 
 // matters: who tends to care. 'travel' = visa and border officers, 'work' = employers and schools.
 export const GROUPS = [
@@ -60,7 +60,7 @@ export const GROUPS = [
       { id: 'toxic', name: 'Toxic ideas', hint: 'Glorifying self-harm, abuse, revenge, eating disorders', matters: ['work'] },
       { id: 'politics', name: 'Political content', hint: 'Parties, elections, politicians, protests', matters: ['travel', 'work'] },
       { id: 'conspiracy', name: 'Conspiracy theories', hint: 'Flat earth, staged events, secret rulers', matters: ['work'] },
-      { id: 'other', name: 'Other controversial opinions', hint: 'Anything else likely to cause trouble', matters: ['travel', 'work'], claudeOnly: true },
+      { id: 'other', name: 'Other controversial opinions', hint: 'Anything else likely to cause trouble', matters: ['travel', 'work'], aiOnly: true },
     ],
   },
 ];
@@ -251,7 +251,7 @@ export function checkWatchWords(segments, watch) {
   return findings;
 }
 
-/** Same result shape as the server: [{category, where, quote, critical}] */
+/** Same result shape as the AI check: [{category, where, quote, critical}] */
 export function checkLocally(segments, enabled) {
   const findings = [];
   for (const category of enabled) {
