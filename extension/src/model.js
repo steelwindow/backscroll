@@ -1,0 +1,83 @@
+// Backscroll's own small language model. It comes with the extension and runs on
+// this computer, so it needs no download and sends nothing. How it was trained
+// and how well it does: training/README.md.
+import * as ort from '../vendor/ort.wasm.bundle.min.mjs';
+import { CRITICISM, checkLocally } from './rules.js';
+import { makeTokenizer } from './tokens.js';
+
+const file = (name) => chrome.runtime.getURL(name);
+const LONGEST = 64; // pieces it reads at once
+const WORDS = 32; // so longer texts are cut up
+const BATCH = 16;
+
+/** Long texts become overlapping stretches, so nothing is cut in half unseen. */
+export function stretches(text) {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length <= WORDS) return [words.join(' ')];
+  const out = [];
+  for (let i = 0; i < words.length - WORDS / 2; i += WORDS / 2) out.push(words.slice(i, i + WORDS).join(' '));
+  return out;
+}
+
+let loading = null;
+async function load() {
+  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.wasmPaths = { wasm: file('vendor/ort-wasm-simd-threaded.wasm') };
+  const [session, vocab, limits] = await Promise.all([
+    ort.InferenceSession.create(file('model/model.onnx')),
+    fetch(file('model/vocab.txt')).then((r) => r.text()),
+    fetch(file('model/limits.json')).then((r) => r.json()),
+  ]);
+  return { session, encode: makeTokenizer(vocab), limits };
+}
+
+/** → for each text, a number from 0 to 1 for each category in limits.json. */
+async function score({ session, encode }, texts) {
+  const rows = [];
+  for (let i = 0; i < texts.length; i += BATCH) {
+    const some = texts.slice(i, i + BATCH).map((t) => encode(t, LONGEST));
+    const width = Math.max(...some.map((s) => s.length));
+    const ids = new BigInt64Array(some.length * width);
+    const mask = new BigInt64Array(some.length * width);
+    some.forEach((s, r) => s.forEach((id, c) => { ids[r * width + c] = BigInt(id); mask[r * width + c] = 1n; }));
+    const shape = [some.length, width];
+    const { scores } = await session.run({ ids: new ort.Tensor('int64', ids, shape), mask: new ort.Tensor('int64', mask, shape) });
+    const n = scores.dims[1];
+    some.forEach((_, r) => rows.push(scores.data.slice(r * n, (r + 1) * n)));
+  }
+  return rows;
+}
+
+/** segments: [{where, text}] → {category: {score, where, quote, level}}, level: 'sure' | 'maybe' | 'no' */
+export async function askModel(segments) {
+  loading ??= load().catch((err) => { loading = null; throw err; });
+  const model = await loading;
+  const parts = segments.flatMap(({ where, text }) => stretches(text).map((quote) => ({ where, quote })));
+  const rows = await score(model, parts.map((p) => p.quote));
+  return Object.fromEntries(Object.entries(model.limits).map(([category, { sure, maybe }], c) => {
+    let best = 0;
+    rows.forEach((row, i) => { if (row[c] > rows[best][c]) best = i; });
+    const value = rows[best]?.[c] ?? 0;
+    return [category, { score: value, ...parts[best], level: value >= sure ? 'sure' : value >= maybe ? 'maybe' : 'no' }];
+  }));
+}
+
+/**
+ * The check every scan gets: word lists first, then the model,
+ * which adds what they miss and never overrules them.
+ * → [{category, where, quote, critical, unsure}], unsure: why it isn't selected for removal
+ */
+export async function checkHere(segments, enabled) {
+  const words = checkLocally(segments, enabled);
+  // A bare list of hashtags isn't language. The word lists read those.
+  const readable = segments.filter((s) => s.where !== 'Hashtags' && (s.text.match(/\p{L}{3,}/gu) ?? []).length > 1);
+  if (!readable.length) return words;
+  const model = await askModel(readable);
+  const found = [...words];
+  for (const category of enabled) {
+    const m = model[category];
+    if (!m || m.level === 'no' || words.some((f) => f.category === category)) continue;
+    found.push({ category, where: m.where, quote: m.quote, critical: CRITICISM.test(m.quote.toLowerCase()), ...(m.level === 'maybe' && { unsure: 'Backscroll isn’t certain about this one.' }) });
+  }
+  return found;
+}

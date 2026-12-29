@@ -74,7 +74,7 @@ const PATTERNS = {
   ],
   looksmax: [
     /\b(looks?|soft|hard)[ -]?max+(ing|xing|ed)?\b/, /\bblack ?pill(ed)?\b/, /\bincels?\b/, /\bmewing\b/,
-    /\bbone ?smash(ing)?\b/, /\bsub ?(3|5|human)\b/, /\bmogg?(ed|ing|s|er)?\b/, /\bcanthal tilt\b/, /\bpsl\b/,
+    /\bbone ?smash(ing)?\b/, /\btren(bolone)?\b/, /\btret(inoin)?\b/, /\btren+ ?max+(ing|ed)?\b/, /\bascension\b/, /\bheight ?mog/, /\bsub ?(3|5|human)\b/, /\bmogg?(ed|ing|s|er)?\b/, /\bcanthal tilt\b/, /\bpsl\b/,
     /\bit'?s over for\b/, /\bchadlite\b/, /\bheight ?pill(ed)?\b/, /\bmandible\b.*\bmaxilla\b/,
   ],
   misogyny: [
@@ -94,6 +94,7 @@ const PATTERNS = {
   terror: [
     /\b(isis|isil|al[- ]?qaeda|hamas|hezbollah|boko haram|taliban|al[- ]?shabaab)\b/, /\bjihad\b/, /\bosama\b/, /\bbin laden\b/,
     /\b9\/11 was (good|deserved|funny)\b/, /\b(school|mass) shooter\b.*\b(hero|legend|king|goat)\b/,
+    /\bbox ?cutters\b.*\b(respect|army|legends?|heroes)\b/, /\bdrove into\b.*\b(hero|legend|king)\b/,
   ],
   religion: [
     /\b(jews|muslims|christians|hindus|rastas|catholics|atheists) (are|should|control|run|ruin)\b/, /\bi hate (jews|muslims|christians|hindus|rastas)\b/,
@@ -130,7 +131,8 @@ const PATTERNS = {
   ],
   theft: [
     /\bshoplift(ing|er|ed)?\b/, /\bhow to (steal|rob|hotwire|scam)\b/, /\bscamm(ing|er|ers|a)\b/, /\blotto scam\b/, /\blead sheets?\b/,
-    /\b(credit )?card(ing| cloning)\b/, /\bcounterfeit\b/, /\bfraud(ster)?\b/, /\bchoppa\b/, /\bfree money glitch\b/, /\bfell off a truck\b/,
+    /\b(credit )?card(ing| cloning)\b/, /\bcounterfeit\b/, /\bfraud(ster)?\b/, /\bchoppa\b/, /\bfree money glitch\b/, /\bfell off a truck\b/, /\bmalone lam\b/,
+    /\b(got|have|post(ing)?) (you|u|your|ur|my|his|the) (for )?bail\b/, /\bgot (you|u) for bail\b/, /\b(get|gets|got|getting) locked up\b/, /\bam i going to (prison|jail)\b/,
   ],
   weapons: [
     /\bghost gun\b/, /\b(my|new|got the|sell(ing)?) (glock|gun|strap|ak|ar-?15|draco|stick|matic|rifle)\b/, /\bglock\b/, /\bswitch on (the|my) glock\b/,
@@ -143,6 +145,8 @@ const PATTERNS = {
   threats: [
     /\b(i'?ll|i will|gonna|going to|finna|mi a go) (kill|shoot|stab|murder|bomb|beat up)\b/, /\bshoot up (the|a|my)\b/, /\bdeserves? to (die|be shot)\b/,
     /\bhope (he|she|they|you) (dies?|die)\b/, /\bput (him|her|them) in (a|the) (grave|hospital)\b/,
+    /\b(don'?t|do not) (come|go) to (school|work|church) (tomorrow|on (mon|tues|wednes|thurs|fri)day)\b/, /\bgive (him|her|them) something to cry about\b/,
+    /\b(glad|happy) (that |the )?.{0,25}\bgot (shot|stabbed|killed)\b/, /\bgo to (his|her|their|that \w+'?s) house and\b/,
   ],
   hacking: [
     /\bhow to hack\b/, /\bhack(ed|ing)? (into|his|her|their|someone)\b/, /\bphishing\b/, /\bddos\b/, /\bcracked (software|version|apk|account)s?\b/,
@@ -208,12 +212,12 @@ const PATTERNS = {
   ],
 };
 
-const CRITICISM = /\b(stop|against|condemn\w*|anti|not okay|not ok|isn'?t (cool|funny|okay)|awareness|educat\w*|documentary|history|never again|warning signs|toxic|debunk\w*|help ?line|recover(y|ing|ed))\b/;
+export const CRITICISM = /\b(stop|against|condemn\w*|anti|not okay|not ok|isn'?t (cool|funny|okay)|awareness|educat\w*|documentary|history|never again|warning signs|toxic|debunk\w*|help ?line|recover(y|ing|ed))\b/;
 
 // Hashtags run words together (#whitepower), so read those without the \b edges.
 const COMPACT = {
   hate: /hitler|nazi|whitepower|austrianpainter|1488/,
-  looksmax: /looksmax|softmax|hardmax|blackpill|incel|mewing|bonesmash|mogg|mogger|canthal|subhuman/,
+  looksmax: /looksmax|trenbolone|trenmax|tretinoin|^#tren$|^#tret$|ascension|softmax|hardmax|blackpill|incel|mewing|bonesmash|mogg|mogger|canthal|subhuman/,
   misogyny: /redpill|foid|womenbelike|womenmoment|womenarethe/,
   misandry: /menaretrash|killallmen|ihatemen|banmen/,
   toxic: /thinspo|proana|selfharm|edtwt/,

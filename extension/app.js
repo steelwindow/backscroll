@@ -8,19 +8,21 @@ import x from './src/platforms/x.js';
 import youtube from './src/platforms/youtube.js';
 import reddit from './src/platforms/reddit.js';
 import { startOcr } from './src/ocr.js';
-import { CATEGORIES, GROUPS, checkLocally, checkWatchWords } from './src/rules.js';
+import { CATEGORIES, GROUPS, checkWatchWords } from './src/rules.js';
 import { AGES, PARENT, REQUIRED, SENT, hasRequired, isCurrent, record } from './src/consent.js';
 import { sentBy } from './src/sent.js';
+import { checkHere } from './src/model.js';
 import { aiStatus, downloadAi, startAi } from './src/ai.js';
 import { START, TOPICS } from './src/support.js';
 import { ERASED } from './src/wording.js';
 
 // Each platform has its own menu, because each needs its own process.
 const PLATFORMS = [tiktok, instagram, x, youtube, reddit];
-// How hard to look. Past the first, Chrome's own AI does it, see src/ai.js.
+// How hard to look. Every scan gets src/model.js. Past the first, Chrome's own AI
+// looks as well, see src/ai.js.
 const DEPTHS = [
-  { name: 'Word match', about: 'Finds words and phrases. Some false alarms.' },
-  { name: 'Quick', about: 'An AI reads each post once.' },
+  { name: 'Built in', about: 'Word lists and a small AI that comes with Backscroll.' },
+  { name: 'Quick', about: 'Chrome’s bigger AI reads each post once too.' },
   { name: 'Careful', about: 'It reads five times, for a few things at a time.' },
   { name: 'Deep', about: 'Then it double-checks what it found.' },
 ];
@@ -170,7 +172,7 @@ async function readAll(platform, workspace, scan, spareTab) {
       ai = await startAi(scan.depth, signal);
     } catch (err) {
       if (signal.aborted) throw new Stopped();
-      scan.notice = `The AI wouldn’t start (${err.message}), so this scan used word match.`;
+      scan.notice = `Chrome’s AI wouldn’t start (${err.message}), so this scan used the built-in check.`;
     }
   }
   // More tabs read faster, but each one takes memory and processor time.
@@ -182,17 +184,17 @@ async function readAll(platform, workspace, scan, spareTab) {
 
   /** → [findings, checked by] */
   const judge = async ({ segments }) => {
-    const words = checkLocally(segments, categories);
-    if (!ai) return [words, 'basic'];
+    const here = await checkHere(segments, categories);
+    if (!ai) return [here, 'basic'];
     try {
       const found = await ai.check(segments, categories);
-      // It's a small AI, so what only word match saw is shown too, but not selected.
-      const extra = words.filter((w) => !found.some((f) => f.category === w.category)).map((w) => ({ ...w, unsure: true }));
+      // It misses things, so what only the built-in check saw is shown too, but not selected.
+      const extra = here.filter((w) => !found.some((f) => f.category === w.category)).map((w) => ({ ...w, unsure: 'Only the built-in check noticed this. Chrome’s AI didn’t see a problem.' }));
       return [[...found, ...extra], 'ai'];
     } catch {
       if (signal.aborted) throw new Stopped();
-      scan.notice = 'The AI couldn’t check some posts, so those got word match instead.';
-      return [words, 'basic'];
+      scan.notice = 'Chrome’s AI couldn’t check some posts, so those got the built-in check only.';
+      return [here, 'basic'];
     }
   };
 
@@ -340,9 +342,9 @@ async function checkSent(files) {
         break;
       }
       const words = [{ where: rest.kind[0].toUpperCase() + rest.kind.slice(1), text }];
-      const findings = [...checkWatchWords(words, settings.watch), ...checkLocally(words, categories)];
+      const findings = [...checkWatchWords(words, settings.watch), ...(await checkHere(words, categories))];
       if (findings.length) sent.items.push({ ...rest, text: text.slice(0, 280), id: `s${sent.checked}`, status: 'flagged', findings });
-      if (++sent.checked % 200 === 0) {
+      if (++sent.checked % 25 === 0) {
         draw();
         await sleep(0);
       }
@@ -598,7 +600,7 @@ function lookFor() {
         draw();
       },
     });
-    return h('label', { className: 'check' }, box, h('span', {}, c.name, h('small', {}, locked ? 'Needs the AI check' : c.hint)));
+    return h('label', { className: 'check' }, box, h('span', {}, c.name, h('small', {}, locked ? 'Needs Chrome’s AI' : c.hint)));
   };
   const watch = h('input', { id: 'watch', value: settings.watch, autocomplete: 'off', oninput: () => { settings.watch = watch.value; save(); } });
   return h('fieldset', {},
@@ -632,14 +634,14 @@ function depthPicker() {
         className: i === level ? 'on' : '', onclick: () => { if (slider.disabled) return; settings.depth = i; save(); draw(); },
       }, h('b', {}, d.name), h('span', {}, d.about))))),
     h('p', { className: 'price', id: 'depth-note' },
-      !level ? 'The quickest, and it works on any computer.'
-      : ai.status === 'available' ? 'The AI uses this computer’s own processor and memory, so it’s free and your posts stay here. The deeper it looks, the longer it takes and the harder your computer works. Plug in a laptop first.'
-      : ai.status === 'unavailable' ? 'This browser can’t run the AI. It needs an up-to-date Chrome on Windows 10 or 11, macOS 13 or later, Linux or a Chromebook Plus, with 22 GB of free space, and either 16 GB of memory and 4 processor cores, or a graphics card with more than 4 GB. Word match works without any of that.'
+      !level ? 'The quickest. It works on any computer, with nothing to download.'
+      : ai.status === 'available' ? 'Chrome’s AI uses this computer’s own processor and memory, so it’s free and your posts stay here. The deeper it looks, the longer it takes and the harder your computer works. Plug in a laptop first.'
+      : ai.status === 'unavailable' ? 'This browser can’t run Chrome’s AI. It needs an up-to-date Chrome on Windows 10 or 11, macOS 13 or later, Linux or a Chromebook Plus, with 22 GB of free space, and either 16 GB of memory and 4 processor cores, or a graphics card with more than 4 GB. “Built in” works without any of that.'
       : 'Chrome has to download its AI model once before this works. It can be several gigabytes, so use Wi-Fi without a data limit. After that it runs on this computer, even offline.'),
-    level > 0 && loading && h('progress', { max: 1, value: ai.loaded, 'aria-label': 'Downloading the AI' }),
+    level > 0 && loading && h('progress', { max: 1, value: ai.loaded, 'aria-label': 'Downloading Chrome’s AI' }),
     level > 0 && ai.problem && h('p', { className: 'notice', role: 'alert' }, ai.problem),
     level > 0 && ['downloadable', 'downloading'].includes(ai.status) && h('div', {},
-      h('button', { type: 'button', id: 'get-ai', className: 'primary', disabled: loading, onclick: getAi }, loading ? `Downloading, ${Math.round(ai.loaded * 100)}%` : 'Download the AI')));
+      h('button', { type: 'button', id: 'get-ai', className: 'primary', disabled: loading, onclick: getAi }, loading ? `Downloading, ${Math.round(ai.loaded * 100)}%` : 'Download Chrome’s AI')));
 }
 
 function setup(platform, scan) {
@@ -671,7 +673,7 @@ function setup(platform, scan) {
           h('label', {}, `Your ${platform.name} name`, username),
           h('button', { className: 'primary', disabled: !ready }, `Scan my ${platform.noun}s`)),
         scan.notice && h('p', { className: 'notice', role: 'alert' }, scan.notice),
-        needsAi && h('p', { className: 'notice', id: 'ai-first' }, state.ai.status === 'unavailable' ? 'This browser can’t run the AI. Choose Word match under Depth.' : 'Download the AI under Depth first, or choose Word match.'),
+        needsAi && h('p', { className: 'notice', id: 'ai-first' }, state.ai.status === 'unavailable' ? 'This browser can’t run Chrome’s AI. Choose “Built in” under Depth.' : 'Download Chrome’s AI under Depth first, or choose “Built in”.'),
         h('p', { className: 'fine' }, `Sign in to ${platform.name} in this browser first. Backscroll only scans the account you’re signed in to.`)), feed()),
       depthPicker(),
       lookFor(),
@@ -735,7 +737,7 @@ function results(platform, scan) {
       !state.busy && !left && failed.length > 0 && h('button', { id: 'retry', className: 'quiet', onclick: () => resume(platform) }, `Try ${failed.length.toLocaleString()} unread again`),
       !busy && h('button', { id: 'restart', className: 'quiet', onclick: () => { scan.items = []; scan.notice = ''; scan.partial = false; scan.auto = false; save(); draw(); } }, 'Start over')))),
     flagged.length > 0 && breakdown(flagged),
-    listed.some((i) => i.checkedBy === 'basic') && h('p', { className: 'fine' }, 'Word match only sees words, so expect some false alarms and some misses. An AI can read for meaning. Choose it with the depth slider before a scan.'),
+    listed.some((i) => i.checkedBy === 'basic') && h('p', { className: 'fine' }, 'The built-in check is quick but small, so expect some false alarms and some misses. Chrome’s bigger AI can look as well. Choose it with the depth slider before a scan.'),
     (flagged.length > 0 || (platform.canRemoveEvery && items.some((i) => !['removed', 'kept'].includes(i.status)))) && h('div', { className: 'toolbar' },
       h('span', { className: 'status' }, platform.remove ? `${chosen.length} of ${flagged.length} flagged selected` : `${flagged.length} flagged`),
       platform.remove
@@ -772,7 +774,7 @@ function mattersFor(id) {
 
 const findingsList = (item) => h('ul', { className: 'findings' }, item.findings.map((f) =>
   h('li', {}, icon(f.category), h('span', {}, h('strong', {}, categoryName(f.category)), ` ${f.where.toLowerCase()}: `, f.quote ? h('q', {}, f.quote) : 'the AI didn’t point to exact words.',
-    f.unsure && ' Only word match noticed this. The AI didn’t see a problem.',
+    f.unsure && ` ${f.unsure}`,
     f.critical && ' This may be criticising it, not supporting it.', mattersFor(f.category)))));
 
 function card(platform, item) {

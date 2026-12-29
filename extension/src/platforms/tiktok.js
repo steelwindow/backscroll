@@ -117,6 +117,21 @@ function repostButton(sel) {
   return { state, x: r.x + r.width / 2, y: r.y + r.height / 2 };
 }
 
+// Runs inside the page. TikTok lays tips like “scroll to browse your feed” over
+// everything, and they'd catch the click. Lets it through to the button below.
+function clickThrough(sel) {
+  const el = document.querySelector(sel);
+  const r = el?.getBoundingClientRect();
+  if (!r?.width) return;
+  for (let i = 0; i < 10; i++) {
+    let top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    if (!top || el.contains(top) || top.contains(el)) return;
+    while (top.parentElement && !top.parentElement.contains(el)) top = top.parentElement;
+    top.style.setProperty('pointer-events', 'none', 'important');
+    top.querySelectorAll('*').forEach((x) => x.style.setProperty('pointer-events', 'none', 'important'));
+  }
+}
+
 // Runs inside the page. {name: null} means signed out; null means the page didn't say.
 function signedInAs() {
   const script = document.querySelector('#__UNIVERSAL_DATA_FOR_REHYDRATION__');
@@ -135,10 +150,13 @@ async function openShareMenu(tab) {
   const share = await findSpot(tab, SELECTORS.shareButton, 15_000);
   await checkForCaptcha(tab);
   if (!share) throw new Error('Couldn’t find the Share button.');
+  await tab.run(clickThrough, SELECTORS.shareButton);
   // Hovering can be enough to open the menu, and a click would then close it.
   await tab.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: share.x, y: share.y });
   let button = await tab.waitFor(repostButton, [SELECTORS.repostButton], 1200);
   if (!button) {
+    await checkForCaptcha(tab);
+    await tab.run(clickThrough, SELECTORS.shareButton);
     await tab.click(share);
     button = await tab.waitFor(repostButton, [SELECTORS.repostButton], 4000);
   }
@@ -155,6 +173,8 @@ async function remove(tab, item, username) {
   const button = await openShareMenu(tab);
   if (button.state === 'not-reposted') return;
   if (button.state === 'unknown') throw new Error('Couldn’t tell whether this is still reposted.');
+  await checkForCaptcha(tab);
+  await tab.run(clickThrough, SELECTORS.repostButton);
   await tab.click(button);
   await sleep(1200);
   await checkForCaptcha(tab);

@@ -17,7 +17,8 @@ test('TikTok: scan, review, unrepost', { timeout: 90_000 }, async (t) => {
   const cards = await results(app);
   await shot('results');
 
-  assert.match(cards.edits, /Racism and Nazism on screen: .*hitler/i, 'words that appear late in the video');
+  assert.match(cards.edits, /Racism and Nazism on screen: .*hitler/i, 'words that appear late in the video, though a tip covers it');
+  assert.doesNotMatch(JSON.stringify(cards), /browse your feed/, 'the site’s own words aren’t the video’s');
   assert.match(cards.trips, /Running away slide 1: .*one way ticket/i, 'words in a slideshow');
   assert.match(cards.dance, /Theft and scams spoken: .*shoplift/i, 'spoken words');
   assert.match(cards.teacher, /may be criticising/);
@@ -42,6 +43,22 @@ test('TikTok: scan, review, unrepost', { timeout: 90_000 }, async (t) => {
   }
   account.tiktok = 'me';
   assert.deepEqual(log, []);
+
+  // The small AI that comes with Backscroll, in the real extension.
+  const judged = await app.evaluate(async (posts) => {
+    const { checkHere, stretches } = await import('./src/model.js');
+    const { CATEGORIES } = await import('./src/rules.js');
+    const all = CATEGORIES.map((c) => c.id);
+    const out = {};
+    for (const text of posts) out[text] = await checkHere([{ where: 'Caption', text }], all);
+    out.pieces = stretches(Array.from({ length: 100 }, (_, i) => i).join(' '));
+    return out;
+  }, ['never finished uni but my cv says i did', 'tret week 6 update, my derm is so nice', 'happy birthday grandma, we love you', 'he got a wife and i got a green card']);
+  const names = (text, sure = true) => judged[text].filter((f) => !sure || !f.unsure).map((f) => f.category);
+  assert.ok(names('tret week 6 update, my derm is so nice').includes('looksmax'), 'tret always counts');
+  assert.ok(names('never finished uni but my cv says i did', false).includes('dishonest'), 'no word list has this');
+  assert.deepEqual(names('happy birthday grandma, we love you', false), []);
+  assert.match(judged.pieces.at(-1), / 99$/, 'long texts are read to the end');
 
   await app.locator('#remove-all').click();
   await app.getByText('people may still have screenshots', { exact: false }).last().waitFor();

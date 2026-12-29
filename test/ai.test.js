@@ -46,7 +46,7 @@ test('the AI is downloaded by choice, then checks posts on this computer', { tim
   assert.match(cards.dance, /Other controversial opinions caption: “?Cute {1,2}dance/);
   assert.match(cards.dance, /Drugs post: the AI didn’t point to exact words/, 'a made-up quote isn’t shown as if it were real');
   assert.match(cards.edits, /Your watch words caption/);
-  assert.match(cards.gone, /Looksmaxxing[\s\S]*Only word match noticed this/, 'and isn’t hidden either');
+  assert.match(cards.gone, /Looksmaxxing[\s\S]*Only the built-in check noticed this/, 'and isn’t hidden either');
   assert.equal(await app.getByLabel('Select repost, @gone').isChecked(), false);
   assert.equal(await app.getByLabel('Select repost, @dance').isChecked(), true);
   assert.equal(asked.length, 5, 'Quick looks at each post once');
@@ -68,7 +68,7 @@ test('the AI is downloaded by choice, then checks posts on this computer', { tim
   await setDepth(app, 1);
   await scan(app, 'tiktok', 'me');
   assert.match((await results(app)).gone, /Looksmaxxing/);
-  await app.getByText('those got word match instead').waitFor();
+  await app.getByText('those got the built-in check only').waitFor();
   assert.deepEqual(elsewhere, [], 'nothing is sent anywhere but the site itself');
 });
 

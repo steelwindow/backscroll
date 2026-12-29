@@ -29,6 +29,16 @@ test('every category catches its example', () => {
   for (const c of CATEGORIES) if (!c.aiOnly) assert.ok(found(HITS[c.id]).includes(c.id), `${c.id}: ${HITS[c.id]}`);
 });
 
+test('slang for steroids, retinoids and prison jokes', () => {
+  for (const text of ['tren got me shredded', '#tren', '#tret', 'tret peel week 3', 'starting trenbolone', 'ascension arc #ascension', 'trenmaxxing']) {
+    assert.ok(found(text).includes('looksmax'), text);
+  }
+  for (const text of ['Tiffany if u get locked up I got you for bail', 'am I going to prison yes or no', 'MALONE LAM’S THINKING']) {
+    assert.ok(found(text).includes('theft'), text);
+  }
+  for (const text of ['the latest trend #trending', 'a strenuous hike', 'he locked up the shop', 'bail of hay']) assert.deepEqual(found(text), [], text);
+});
+
 test('ordinary posts are left alone', () => {
   for (const text of ['that exam killed me', 'my dog at the beach', 'happy birthday mom', 'new recipe: rum cake', 'getting my visa today!', 'first day at my new job',
     'gay pride 2026', 'eid mubarak everyone', 'my boyfriend cooked dinner', 'men’s haircut tutorial', 'blood donation drive', 'we won the match',

@@ -103,17 +103,50 @@ export async function readImages(tab, urls, ocr, report, name = 'Slide') {
   );
   if (tab.signal.aborted) throw new Stopped();
   results.forEach((r, i) => {
-    if (r.status === 'fulfilled') report.add(`${name} ${i + 1}`, r.value);
+    if (r.status === 'fulfilled') r.value.forEach((text) => report.add(`${name} ${i + 1}`, text));
     else report.gaps.push(`${name.toLowerCase()} ${i + 1}`);
   });
 }
 
-const FRAME_EVERY = 2.5; // seconds
-const MAX_FRAMES = 60;
+const FRAME_EVERY = 1; // seconds. Edits flash words up for less than two
+const MAX_FRAMES = 90;
+const MAX_GAP = 5; // seconds between looks before a video counts as only partly read
 
 /** Steps through a video on the page and reads the words in each frame. */
+// Runs inside the page. Shows one moment of the video, and says where it is.
+// The video is lifted above everything else, because the site's own buttons,
+// captions and tips sit on top of it and garble its words. That's done again for
+// every frame, because the site may redraw its page or open something new.
+async function showFrame(sel, time) {
+  const v = document.querySelector(sel);
+  if (!v) return null;
+  v.dataset.backscrollStyle ??= v.getAttribute('style') ?? '';
+  const style = {
+    position: 'fixed', inset: '0', width: '100vw', height: '100vh', 'max-width': 'none', 'max-height': 'none',
+    margin: '0', padding: '0', border: '0', 'border-radius': '0', transform: 'none', translate: 'none', scale: 'none', rotate: 'none',
+    transition: 'none', animation: 'none', filter: 'none', opacity: '1', visibility: 'visible', display: 'block', 'object-fit': 'contain', background: '#000',
+  };
+  for (const [k, value] of Object.entries(style)) v.style.setProperty(k, value, 'important');
+  v.popover = 'manual';
+  if (v.matches(':popover-open')) v.hidePopover();
+  v.showPopover();
+  v.muted = true;
+  v.pause();
+  // Until the new frame is really on screen, or a screenshot shows the last one.
+  await new Promise((done) => {
+    v.requestVideoFrameCallback(() => requestAnimationFrame(() => requestAnimationFrame(done)));
+    setTimeout(done, 3000);
+    v.currentTime = time;
+  });
+  // Only the part with the picture in it.
+  const [w, h] = [innerWidth, innerHeight];
+  const fit = Math.min(w / v.videoWidth, h / v.videoHeight);
+  const [width, height] = [v.videoWidth * fit, v.videoHeight * fit];
+  return { x: scrollX + (w - width) / 2, y: scrollY + (h - height) / 2, width, height };
+}
+
 export async function readVideo(tab, ocr, report, sel = 'video') {
-  const video = await tab.waitFor((s) => {
+  const duration = await tab.waitFor((s) => {
     const v = document.querySelector(s);
     if (!v) return null;
     v.muted = true;
@@ -121,37 +154,32 @@ export async function readVideo(tab, ocr, report, sel = 'video') {
     // Some players load nothing until asked to play.
     if (!(v.readyState >= 2) || !isFinite(v.duration)) { v.play().catch(() => {}); return null; }
     v.pause();
-    const r = v.getBoundingClientRect();
-    if (!r.width) return null;
-    return { duration: v.duration, rect: { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height } };
+    return v.getBoundingClientRect().width ? v.duration : null;
   }, [sel]);
-  if (!video) {
+  if (!duration) {
     report.gaps.push('video');
     return;
   }
 
-  const count = Math.max(1, Math.min(MAX_FRAMES, Math.ceil(video.duration / FRAME_EVERY)));
-  if (video.duration / count > FRAME_EVERY * 2) report.gaps.push('parts of a long video');
+  const count = Math.max(1, Math.min(MAX_FRAMES, Math.ceil(duration / FRAME_EVERY)));
+  if (duration / count > MAX_GAP) report.gaps.push('parts of a long video');
   const reads = [];
   for (let i = 0; i < count; i++) {
-    await tab.run(async (s, time) => {
-      const v = document.querySelector(s);
-      v.pause();
-      await new Promise((done) => {
-        v.addEventListener('seeked', done, { once: true });
-        setTimeout(done, 3000);
-        v.currentTime = time;
-      });
-      // Two paints, so the screenshot shows the new frame and not the last one.
-      await Promise.race([
-        new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-        new Promise((done) => setTimeout(done, 250)),
-      ]);
-    }, sel, ((i + 0.5) * video.duration) / count);
+    const rect = await tab.run(showFrame, sel, ((i + 0.5) * duration) / count);
+    if (!rect) {
+      report.gaps.push('part of the video');
+      break;
+    }
     // Reading runs while the next frame is being fetched.
-    const read = ocr.read(await tab.screenshot(video.rect));
+    const read = ocr.read(await tab.screenshot(rect));
     read.catch(() => {}); // awaited below; this avoids an "unhandled" warning if we stop early
     reads.push(read);
   }
-  for (const text of await Promise.all(reads)) report.add('On screen', text);
+  await tab.run((s) => {
+    const v = document.querySelector(s);
+    if (!v?.popover) return;
+    v.popover = null;
+    v.setAttribute('style', v.dataset.backscrollStyle);
+  }, sel);
+  for (const text of (await Promise.all(reads)).flat()) report.add('On screen', text);
 }

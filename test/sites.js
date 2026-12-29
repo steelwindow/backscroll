@@ -49,7 +49,9 @@ export function tiktok(req) {
       ...(p.slide && { imagePost: { images: [{ imageURL: { urlList: ['https://www.tiktok.com/slide.png'] } }] } }),
     } } } } };
     return html(`<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify(data)}</script>
-      ${p.slide ? '' : `<video src="/${p.video ? 'video' : 'clean'}.webm" autoplay muted width=360 height=640></video>`}
+      ${p.slide ? '' : `<video src="/${p.video ? 'video' : 'clean'}.webm" autoplay muted width=360 height=640></video>
+      ${p.video ? `<style>video { transform: translateX(40px); } .tip { position: fixed; inset: 0; z-index: 2147483647; background: #000d; color: #fff; font: 40px sans-serif }</style>
+        <script>setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<div class=tip>Scroll to browse your feed<button>Got it</button></div>'),700)</script>` : ''}`}
       <button data-e2e="share-icon">Share</button><div id=menu></div><script>
       document.querySelector('button').onclick=()=>{menu.innerHTML='<div data-e2e="${m[1] === '2' ? 'video-share-repost' : 'share-repost'}"><div tabindex=0><p>${p.reposted && account.tiktok === 'me' ? 'Remove repost' : 'Repost'}</p></div></div>';
       menu.firstChild.onclick=()=>fetch('/toggle/${m[1]}')}</script>`);

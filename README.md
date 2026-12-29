@@ -49,8 +49,8 @@ It borrows the layered approach of large-scale content scanning, but only on you
 
 1. **Collect** the words from every part of a post, on your computer.
 2. **Match** them against word lists and your own watch words.
-3. **Judge** context with the AI built into Chrome, if you moved the depth slider past “Word match”.
-4. **You decide.** Nothing comes down unless you click, or ticked “Unrepost everything flagged as soon as the scan ends” before a scan on TikTok or X. That option leaves posts that seem to criticise something, or that the AI didn't agree about.
+3. **Judge** the meaning with a small AI that comes with the extension, and with the bigger one built into Chrome if you moved the depth slider past “Built in”.
+4. **You decide.** Nothing comes down unless you click, or ticked “Unrepost everything flagged as soon as the scan ends” before a scan on TikTok or X. That option leaves posts that seem to criticise something, or that Backscroll isn't sure about.
 
 It never opens your inbox or email, and skips what other people sent you. Intercepting other people's private communications is an offence under Jamaica's Interception of Communications Act.
 
@@ -64,28 +64,30 @@ Each site has one file in `extension/src/platforms`. If a scan suddenly finds no
 
 ## The AI, on your own computer
 
-The depth slider picks how much work the AI does:
+The depth slider picks how hard Backscroll looks:
 
 | Depth | What happens |
 |---|---|
-| Word match | No AI. Works on any computer |
-| Quick | The AI reads each post once |
+| Built in | Word lists and Backscroll's own small AI. Works on any computer |
+| Quick | Chrome's AI reads each post once as well |
 | Careful | It reads each post up to five times, once for each group of categories |
 | Deep | The same, then it's asked again about each thing it found |
 
-It uses [Chrome's built-in AI](https://github.com/webmachinelearning/prompt-api), so it runs on your processor and memory. [Google's requirements](https://developer.chrome.com/docs/ai/prompt-api) are an up-to-date Chrome on Windows 10 or 11, macOS 13 or later, Linux or a Chromebook Plus, 22 GB of free space, and either 16 GB of memory with 4 processor cores or a graphics card with more than 4 GB. Chrome downloads the model once, when you press “Download the AI”, over a connection without a data limit. Google says no data is sent when the model is used.
+Backscroll's own AI is a 22 MB language model taught with about 108,000 examples. On 264 made-up posts it had never seen, the built-in check flagged 70% of the bad ones for the right reason and 11% of the harmless ones by mistake. Only 3% of the harmless ones were selected for removal. Those posts were written for the test, so real ones may go better or worse. `training/README.md` has the details.
 
-It's a small model, so expect it to miss more than a big one would. Chrome lists English, Spanish, Japanese, German and French as supported, so Patois is a gamble. If word match notices something the AI didn't, the post is still listed, but not selected.
+The other depths use [Chrome's built-in AI](https://github.com/webmachinelearning/prompt-api), which also runs on your processor and memory. [Google's requirements](https://developer.chrome.com/docs/ai/prompt-api) are an up-to-date Chrome on Windows 10 or 11, macOS 13 or later, Linux or a Chromebook Plus, 22 GB of free space, and either 16 GB of memory with 4 processor cores or a graphics card with more than 4 GB. Chrome downloads the model once, when you press “Download Chrome’s AI”, over a connection without a data limit. Google says no data is sent when the model is used.
+
+It's a small model, so expect it to miss more than a big one would. Chrome lists English, Spanish, Japanese, German and French as supported, so Patois is a gamble. If the built-in check notices something Chrome's AI didn't, the post is still listed, but not selected.
 
 Reading posts takes memory too, so Backscroll opens one to three tabs at once, depending on the computer.
 
 ## What's been checked against the real sites
 
-TikTok, signed out, in an ordinary Chrome window: it finds the reposts on a profile and reads captions, hashtags, slideshow pictures and speech transcripts. It also notices that nobody is signed in, and stops before clicking. The names of the Share and Repost buttons were read off the live page, but clicking them there needs a signed-in account.
+TikTok, signed out, in an ordinary Chrome window: it finds the reposts on a profile and reads captions, hashtags, slideshow pictures, speech transcripts and the words on screen in one video. It also notices that nobody is signed in, and stops before clicking. The names of the Share and Repost buttons were read off the live page, but clicking them there needs a signed-in account.
 
-The AI check hasn't been tried with Chrome's real model yet, only with a stand-in, so its speed and how good its answers are aren't known.
+The Chrome AI check hasn't been tried with Chrome's real model yet, only with a stand-in, so its speed and how good its answers are aren't known.
 
-Not checked live yet: how X, Instagram, YouTube and Reddit show who's signed in. If one of them has it somewhere else, scans there stop with “Couldn’t tell which account is signed in”. Also reading words inside TikTok videos, taking a repost down (that needs a signed-in account), and everything on X, Instagram, YouTube and Reddit. The comment and message files haven't been tried with a real download either. Those are tested against stand-in sites only. Try each one on a few posts first.
+Not checked live yet: how X, Instagram, YouTube and Reddit show who's signed in. If one of them has it somewhere else, scans there stop with “Couldn’t tell which account is signed in”. Also taking a repost down (that needs a signed-in account), and everything on X, Instagram, YouTube and Reddit. The comment and message files haven't been tried with a real download either. Those are tested against stand-in sites only. Try each one on a few posts first.
 
 ## Tests
 

@@ -1,0 +1,134 @@
+{
+ "ableism": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "animals": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "bullying": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "conspiracy": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "dishonest": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "drinking": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "driving": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "drugs": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "employer": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "gambling": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "gangs": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "hacking": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "hate": {
+  "sure": 0.85,
+  "maybe": 0.8035
+ },
+ "hostile": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "illegalwork": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "leaks": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "lgbt": {
+  "sure": 0.85,
+  "maybe": 0.6801
+ },
+ "looksmax": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "misandry": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "misogyny": {
+  "sure": 0.85,
+  "maybe": 0.5843
+ },
+ "overstay": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "politics": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "religion": {
+  "sure": 0.85,
+  "maybe": 0.4645
+ },
+ "runaway": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "sexual": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "skiving": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "terror": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "theft": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "threats": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "toxic": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "underage": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "visafraud": {
+  "sure": 0.85,
+  "maybe": 0.3
+ },
+ "weapons": {
+  "sure": 0.85,
+  "maybe": 0.3
+ }
+}
