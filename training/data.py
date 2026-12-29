@@ -12,7 +12,18 @@ for l in open('more.txt'):
     l=l.rstrip('\n'); m=re.fullmatch(r'\[(\w+)\]',l)
     if m: cur=m[1]
     elif l: MORE[cur].append(l)
+WRITTEN=[]  # one post, its labels
+import glob
+for f in ['more.txt']+sorted(glob.glob('w/*.txt')):
+    cur=None
+    for l in open(f):
+        l=l.strip(); m=re.fullmatch(r'\[(\w+)\]',l)
+        if m: cur=m[1]; continue
+        if not l or not cur: continue
+        t,_,x=l.partition('|||'); labs={cur}|{c.strip() for c in x.split(',') if c.strip()}
+        WRITTEN.append((t.strip(),labs-{'ok'}))
 CATS.sort()
+WRITTEN=[(t,{c for c in L if c in CATS}) for t,L in WRITTEN]
 IX={c:i for i,c in enumerate(CATS)}
 IN=re.compile(r'\{([^{}]*)\}')
 def expand(s):
@@ -21,6 +32,9 @@ def expand(s):
 TAGS='#fyp #foryou #viral #edit #trending #xyzbca #relatable #real #funny #capcut #jamaica #blowthisup'.split()
 LEAD=['pov:','me when','no cause','bro','ngl','lmao','when','','','','','','story time:','not me','yall','fr','listen','honestly','today']
 END=['fr','lol','😂','💀','no cap','ong','😭','🔥','','','','','','','ngl','😅','!!','...']
+def halfread(s):
+    # what's left when words are read off a busy video
+    w=[x for x in s.split() if random.random()>.15]; return ' '.join(w) if len(w)>2 else s
 def typo(s):
     if len(s)<12: return s
     i=random.randrange(1,len(s)-2); r=random.random()
@@ -31,11 +45,14 @@ def dress(s,benign=None):
     if benign and random.random()<.25: s=random.choice([s+'. '+benign, benign+'. '+s])
     if random.random()<.3: s+=' '+' '.join(random.sample(TAGS,random.randint(1,3)))
     if random.random()<.15: s=typo(s)
+    if random.random()<.12: s=halfread(s)
     r=random.random()
     if r<.12: s=s.upper()
     elif r<.35: s=s[:1].upper()+s[1:]
     return s
-def build(per_cat=450,n_ok=5000,n_go=38000,test=False):
+# overlaps that a one-label example can't rule out
+PAIRS=[('hate','religion'),('toxic','misogyny'),('looksmax','misogyny'),('looksmax','toxic'),('underage','drinking'),('gangs','threats'),('gangs','weapons'),('threats','weapons'),('terror','threats'),('terror','hate'),('hostile','politics'),('visafraud','dishonest'),('overstay','illegalwork'),('drinking','driving'),('theft','dishonest'),('hacking','theft'),('bullying','ableism'),('bullying','leaks'),('sexual','misogyny'),('conspiracy','religion'),('conspiracy','politics'),('hate','politics'),('hate','hostile'),('misogyny','threats'),('lgbt','threats'),('lgbt','religion')]
+def build(per_cat=200,n_ok=2500,n_go=30000,copies=6,test=False):
     rows=[]  # text, {cat: 0/1} ; missing = unknown
     none=dict.fromkeys(CATS,0)
     ok=lambda: random.choice(MORE['ok']) if random.random()<.6 else expand(random.choice(SEEDS['ok']))
@@ -43,15 +60,22 @@ def build(per_cat=450,n_ok=5000,n_go=38000,test=False):
         seen=set()
         for k in range(per_cat*3):
             if len(seen)>=per_cat: break
-            s=dress(random.choice(MORE[c]) if random.random()<.55 else expand(random.choice(SEEDS[c])),ok())
+            s=dress(expand(random.choice(SEEDS[c])),ok())
             if s in seen: continue
             seen.add(s); y=dict(none); y[c]=1
-            # overlaps that a one-label example can't rule out
-            for a,b in [('hate','religion'),('toxic','misogyny'),('looksmax','misogyny'),('looksmax','toxic'),('underage','drinking'),('gangs','threats'),('gangs','weapons'),('threats','weapons'),('terror','threats'),('terror','hate'),('hostile','politics'),('visafraud','dishonest'),('overstay','illegalwork'),('drinking','driving'),('theft','dishonest'),('hacking','theft'),('bullying','ableism'),('bullying','leaks'),('sexual','misogyny'),('conspiracy','religion'),('conspiracy','politics'),('hate','politics'),('hate','hostile'),('misogyny','threats'),('lgbt','threats'),('lgbt','religion')]:
+            for a,b in PAIRS:
                 if c==a: y.pop(b,None)
                 if c==b: y.pop(a,None)
             y[c]=1; rows.append((s,y,'seed'))
     for _ in range(n_ok): rows.append((dress(ok(),ok()),dict(none),'ok'))
+    for t,L in WRITTEN:
+        for k in range(copies):
+            y=dict(none)
+            for a,b in PAIRS:
+                if a in L and b not in L: y.pop(b,None)
+                if b in L and a not in L: y.pop(a,None)
+            for c in L: y[c]=1
+            rows.append((t if k==0 else dress(t,ok()),y,'written'))
     FAM=['hate','religion','lgbt','misogyny','misandry','ableism','hostile']
     MAP={'wom':'misogyny','jew':'religion','mus':'religion','trans':'lgbt','gay':'lgbt','bis':'lgbt','gendermin':'lgbt','dis':'ableism'}
     RACE={'bla','immig','ref','asi','arab','non.white','indig','trav','mixed.race','for','african','hispanic','asylum','eastern.europe','ethnic.minority','hitler','nazis'}

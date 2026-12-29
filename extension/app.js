@@ -30,6 +30,7 @@ const DEPTHS = [
 const state = {
   platform: 'tiktok',
   view: 'scan', // scan | sent | help | data
+  shown: 100, // how many results are on the page. More would make it slow
   picking: false, // the list of things to look for is open
   ai: { status: 'unavailable', loaded: null, problem: '' }, // loaded: how much is downloaded, 0 to 1
   help: [], // topics opened so far
@@ -66,11 +67,25 @@ const enabledCategories = () =>
 // The words themselves are never saved, only what was flagged.
 function save() {
   const scans = Object.fromEntries(Object.entries(state.scans).map(([id, { items, username, partial, auto, depth }]) =>
-    [id, { username, partial, auto, depth, items: items.map(({ segments, removing, ...rest }) => rest) }]));
+    [id, { username, partial, auto, depth, items: items.map(({ segments, seen, removing, ...rest }) => rest) }]));
   return chrome.storage.local.set({ settings: state.settings, consent: state.consent, scans, sent: { ...state.sent, name: '', notice: '' } });
 }
 
+// With thousands of posts, saving and redrawing after each one would take longer than reading them.
+const MANY = 300;
+const big = () => (state.scans[state.busy?.platform]?.items.length ?? 0) > MANY;
+let saving = null;
+function saveSoon() {
+  if (!big()) return save();
+  saving ??= setTimeout(() => { saving = null; save(); }, 5000);
+}
+
 let drawQueued = false;
+let drawing = null;
+function drawSoon() {
+  if (!big()) return draw();
+  drawing ??= setTimeout(() => { drawing = null; draw(); }, 400);
+}
 function draw() {
   // Straight away, because the page itself isn't redrawn while its tab is hidden.
   const working = PLATFORMS.find((p) => p.id === state.busy?.platform);
@@ -110,7 +125,7 @@ async function job(platform, kind, work) {
     run.abort(); // ends any other workers still going
     if (keepOpen) await workspace.release();
     else await workspace.close();
-    for (const item of scan.items) if (item.status === 'reading') item.status = 'waiting';
+    for (const item of scan.items) if (item.status === 'reading') item.status = item.skimmed ? 'skimmed' : 'waiting';
     state.busy = null;
     run = null;
     await save();
@@ -128,13 +143,14 @@ async function openOwn(platform, workspace, username) {
 
 const find = async (platform, username) => {
   const finished = await job(platform, 'finding', async (workspace, scan) => {
+    state.shown = 100;
     scan.items = [];
     scan.depth = state.settings.depth; // the same all the way through
     scan.partial = true; // until the whole list has been found
     const tab = await openOwn(platform, workspace, username);
     const update = (list) => {
       scan.items = list.map(newItem);
-      draw();
+      drawSoon();
     };
     update(await platform.list(tab, username, update));
     scan.partial = false;
@@ -160,9 +176,22 @@ async function autoRemove(platform) {
 }
 const newItem = (link) => ({ ...link, status: 'waiting', findings: [], selected: false });
 
-async function readAll(platform, workspace, scan, spareTab) {
-  state.busy.kind = 'reading';
+const SKIM_AT_ONCE = 6;
+function startStep(kind, total) {
+  Object.assign(state.busy, { kind, total, done: 0, since: Date.now() });
   draw();
+}
+const busyReading = (kind) => ['skimming', 'watching', 'reading'].includes(kind);
+
+/** How long the rest of this step should take, once there's enough to go on. */
+function timeLeft({ since, done, total }) {
+  if (done < 10 || total - done < 20) return '';
+  const minutes = ((Date.now() - since) / done) * (total - done) / 60_000;
+  return minutes < 1.5 ? 'About a minute left.' : minutes < 90 ? `About ${Math.round(minutes)} minutes left.` : `About ${Math.round(minutes / 60)} hours left.`;
+}
+
+async function readAll(platform, workspace, scan, spareTab) {
+  startStep('reading', 0);
   const { settings } = state;
   const categories = enabledCategories();
   const { signal } = run;
@@ -178,7 +207,7 @@ async function readAll(platform, workspace, scan, spareTab) {
   // More tabs read faster, but each one takes memory and processor time.
   const tabs = (navigator.deviceMemory ?? 8) < 8 ? 1 : Math.min(3, Math.max(1, Math.floor(navigator.hardwareConcurrency / 2)));
 
-  const queue = scan.items.filter((i) => i.status === 'waiting' || i.status === 'failed');
+  let queue = scan.items.filter((i) => ['waiting', 'skimmed', 'failed'].includes(i.status));
   const ocr = await startOcr();
   const checks = [];
 
@@ -207,11 +236,37 @@ async function readAll(platform, workspace, scan, spareTab) {
     item.selected = findings.some((f) => !f.critical && !f.unsure);
     if (item.status !== 'flagged') Object.assign(item, { caption: undefined, cover: undefined }); // not needed any more
     else if (item.cover) {
-      checks.push(thumbnail(item.cover).then((small) => { item.cover = small; draw(); return save(); }, () => {})); // the link still works for now
+      checks.push(thumbnail(item.cover).then((small) => { item.cover = small; drawSoon(); return saveSoon(); }, () => {})); // the link still works for now
     }
-    save();
-    draw();
+    saveSoon();
+    drawSoon();
   };
+
+  // First everything that can be checked from the list itself, which takes a
+  // fraction of a second for each. What's flagged there needs no more reading.
+  // (Chrome's AI is far slower than opening a page, so with it on this would save nothing.)
+  const skimmer = async (items) => {
+    let item;
+    while ((item = items.shift())) {
+      item.status = 'reading';
+      try {
+        const { complete, ...words } = await platform.skim(item, ocr, signal);
+        const verdict = await judge(words);
+        if (signal.aborted) throw new Stopped();
+        Object.assign(item, words);
+        const flagged = verdict[0].length > 0 || checkWatchWords(words.segments, settings.watch).length > 0;
+        if (flagged || complete) settle(item, ...verdict);
+        else Object.assign(item, { status: 'skimmed', skimmed: true, segments: undefined, caption: undefined, cover: undefined });
+      } catch (err) {
+        if (err instanceof Stopped || signal.aborted) throw new Stopped();
+        item.status = 'waiting'; // it gets opened instead
+      }
+      delete item.seen;
+      state.busy.done++;
+      drawSoon();
+    }
+  };
+
   const worker = async () => {
     const tab = spareTab ?? (await workspace.openTab());
     spareTab = null;
@@ -219,20 +274,31 @@ async function readAll(platform, workspace, scan, spareTab) {
     while ((item = queue.shift())) {
       item.status = 'reading';
       delete item.error;
-      draw();
+      drawSoon();
       try {
         Object.assign(item, await platform.read(tab, item, ocr));
       } catch (err) {
         if (err instanceof Stopped || err instanceof NeedsPerson) throw err;
         Object.assign(item, { status: 'failed', error: err.message });
-        save();
-        draw();
+        state.busy.done++;
+        saveSoon();
+        drawSoon();
         continue;
       }
-      settle(item, ...(await judge(item)));
+      const verdict = await judge(item);
+      state.busy.done++;
+      settle(item, ...verdict);
     }
   };
   try {
+    const listed = ai ? [] : queue.filter((i) => i.seen);
+    if (listed.length) {
+      startStep('skimming', listed.length);
+      await Promise.all(Array.from({ length: SKIM_AT_ONCE }, () => skimmer(listed)));
+      queue = queue.filter((i) => ['waiting', 'skimmed', 'failed'].includes(i.status));
+      await save();
+    }
+    startStep(queue.some((i) => i.skimmed) ? 'watching' : 'reading', queue.length);
     await Promise.all(Array.from({ length: Math.min(tabs, queue.length) }, worker));
   } finally {
     await Promise.all(checks);
@@ -693,11 +759,14 @@ function headline(platform, { items }) {
   const count = (...statuses) => items.filter((i) => statuses.includes(i.status)).length;
   const total = plural(items.length, noun);
   if (busy === 'finding') return items.length ? `Found ${total} so far` : `Finding your ${noun}s`;
+  if (busy === 'skimming') return `Checked ${state.busy.done.toLocaleString()} of ${plural(state.busy.total, noun)}`;
+  if (busy === 'watching') return `Watched ${state.busy.done.toLocaleString()} of ${plural(state.busy.total, 'video')}`;
   if (busy === 'reading') return `Read ${(items.length - count('waiting', 'reading')).toLocaleString()} of ${total}`;
   if (busy === 'removing') return `Taking ${noun}s down`;
   if (count('waiting')) return `Paused with ${count('waiting').toLocaleString()} left to read`;
   if (count('flagged')) return `${plural(count('flagged'), noun)} to look at`;
   if (count('removed')) return 'All sorted';
+  if (count('skimmed')) return 'Nothing flagged so far';
   if (count('failed') === items.length) return `Couldn’t read your ${noun}s`;
   return count('failed') ? 'Nothing flagged in what could be read' : 'Nothing flagged';
 }
@@ -712,19 +781,25 @@ function results(platform, scan) {
   const listed = items.filter((i) => ['flagged', 'removed', 'kept'].includes(i.status) || (i.status === 'clear' && i.error));
   const chosen = flagged.filter((i) => i.selected);
   const left = by('waiting').length;
-  const done = items.length - left - by('reading').length;
+  const unwatched = by('skimmed').length;
 
-  const jump = (item) => document.getElementById(`r-${item.id}`)?.scrollIntoView({ behavior: 'smooth' });
-  const names = { waiting: 'Not read yet', reading: 'Reading', clear: 'Nothing flagged', flagged: 'Flagged', failed: 'Not fully read', removed: platform.removedLabel, kept: 'Kept' };
+  const jump = (item) => {
+    const at = listed.indexOf(item);
+    if (at >= state.shown) { state.shown = at + 50; render(); }
+    document.getElementById(`r-${item.id}`)?.scrollIntoView({ behavior: 'smooth' });
+  };
+  const names = { waiting: 'Not read yet', reading: 'Reading', skimmed: 'Words checked, video not watched', clear: 'Nothing flagged', flagged: 'Flagged', failed: 'Not fully read', removed: platform.removedLabel, kept: 'Kept' };
 
   return [
     hero(h('div', {},
     h('h1', { className: 'count', 'aria-live': 'polite' }, bigNumber(headline(platform, scan))),
-    busy && h('p', { className: 'lede' }, `Backscroll is working in the ${platform.name} tab next to this one. Leave both open. You can use other tabs in the meantime.`),
-    busy === 'reading' && h('progress', { max: items.length, value: done, 'aria-label': 'Reading' }),
+    busy && h('p', { className: 'lede' }, `Backscroll is working in the ${platform.name} tab next to this one. Leave both open. You can use other tabs in the meantime. ${busyReading(busy) ? timeLeft(state.busy) : ''}`),
+    busyReading(busy) && h('progress', { max: state.busy.total || 1, value: state.busy.done || 0, 'aria-label': 'Reading' }),
+    busy === 'watching' && h('p', { className: 'fine' }, 'Every caption, transcript and cover has been checked. Now Backscroll is watching the videos that came up clean, for words that only show on screen. You can stop whenever you like and keep what it’s found.'),
+    !busy && unwatched > 0 && h('p', { className: 'notice', id: 'unwatched' }, `${plural(unwatched, 'video')} ${unwatched === 1 ? 'hasn’t' : 'haven’t'} been watched yet. The caption, transcript and cover came up clean, but words that only show during the video weren’t read.`),
     scan.notice && h('p', { className: 'notice', role: 'alert' }, scan.notice),
     scan.partial && !busy && h('p', { className: 'notice' }, `Backscroll stopped before it had found all your ${noun}s, so this list isn’t complete. Start over to get the rest.`),
-    h('div', { className: 'reel' }, items.map((item) =>
+    h('div', { className: 'reel' }, (items.length > MANY ? items.filter((i) => ['flagged', 'reading'].includes(i.status)).slice(0, MANY) : items).map((item) =>
       h(item.status === 'flagged' ? 'button' : 'span', {
         className: `tile ${item.status}`, title: `${nameOf(item)}: ${names[item.status]}`, onclick: () => jump(item),
         ...(item.status === 'flagged' && { id: `tile-${item.id}`, 'aria-label': `Go to flagged ${noun}, ${nameOf(item)}` }),
@@ -734,16 +809,18 @@ function results(platform, scan) {
     h('div', { className: 'actions' },
       busy && h('button', { id: 'stop', className: 'quiet', onclick: () => run?.abort() }, 'Stop'),
       !state.busy && left > 0 && h('button', { id: 'continue', className: 'primary', onclick: () => resume(platform) }, 'Continue'),
-      !state.busy && !left && failed.length > 0 && h('button', { id: 'retry', className: 'quiet', onclick: () => resume(platform) }, `Try ${failed.length.toLocaleString()} unread again`),
+      !state.busy && !left && unwatched > 0 && h('button', { id: 'watch-rest', className: 'primary', onclick: () => resume(platform) }, unwatched === 1 ? 'Watch it' : `Watch the other ${unwatched.toLocaleString()}`),
+      !state.busy && !left && !unwatched && failed.length > 0 && h('button', { id: 'retry', className: 'quiet', onclick: () => resume(platform) }, `Try ${failed.length.toLocaleString()} unread again`),
       !busy && h('button', { id: 'restart', className: 'quiet', onclick: () => { scan.items = []; scan.notice = ''; scan.partial = false; scan.auto = false; save(); draw(); } }, 'Start over')))),
     flagged.length > 0 && breakdown(flagged),
     listed.some((i) => i.checkedBy === 'basic') && h('p', { className: 'fine' }, 'The built-in check is quick but small, so expect some false alarms and some misses. Chrome’s bigger AI can look as well. Choose it with the depth slider before a scan.'),
     (flagged.length > 0 || (platform.canRemoveEvery && items.some((i) => !['removed', 'kept'].includes(i.status)))) && h('div', { className: 'toolbar' },
-      h('span', { className: 'status' }, platform.remove ? `${chosen.length} of ${flagged.length} flagged selected` : `${flagged.length} flagged`),
+      h('span', { className: 'status' }, platform.remove ? `${chosen.length.toLocaleString()} of ${flagged.length.toLocaleString()} flagged selected` : `${flagged.length.toLocaleString()} flagged`),
       platform.remove
         ? h('button', { id: 'remove-all', className: 'danger big', disabled: !!state.busy, onclick: () => unrepostAll(platform, scan) }, `${removeVerb.toUpperCase()} ALL`)
         : h('p', { className: 'fine' }, platform.manual)),
-    listed.length > 0 && h('div', {}, listed.map((item) => card(platform, item))),
+    listed.length > 0 && h('div', {}, listed.slice(0, state.shown).map((item) => card(platform, item))),
+    listed.length > state.shown && h('button', { id: 'show-more', className: 'quiet', onclick: () => { state.shown += 200; draw(); } }, `Show more (${(listed.length - state.shown).toLocaleString()} not shown)`),
     failed.length > 0 && !busy && h('details', { className: 'unread', open: !flagged.length },
       h('summary', {}, `${plural(failed.length, noun)} couldn’t be fully read`),
       h('ul', {}, failed.map((i) => h('li', {}, h('a', { href: i.url, target: '_blank' }, i.url), ` ${i.error}`)))),
@@ -844,7 +921,7 @@ for (const key in state.settings) if (key in (saved.settings ?? {})) state.setti
 Object.assign(state.sent, saved.sent);
 for (const [id, scan] of Object.entries(saved.scans ?? {})) {
   // Anything mid-read when the page closed starts again.
-  scan.items = scan.items.map((i) => (i.status === 'reading' ? { ...i, status: 'waiting' } : i));
+  scan.items = scan.items.map((i) => (i.status === 'reading' ? { ...i, status: i.skimmed ? 'skimmed' : 'waiting' } : i));
   Object.assign(state.scans[id], scan);
 }
 render();

@@ -34,10 +34,20 @@ async function checkForCaptcha(tab) {
 // ---------- finding reposts ----------
 
 async function list(tab, username, onProgress) {
-  await tab.goto(`https://www.tiktok.com/@${username}?lang=en`);
-  const spot = await findSpot(tab, SELECTORS.repostTab);
-  if (!spot) {
+  // The page loads its list about 30 posts at a time, with everything about each
+  // one but the video. That saves opening every post just to read its caption.
+  const seen = new Map();
+  await tab.overhear('/api/repost/item_list/', ({ itemList = [] }) => {
+    for (const post of itemList) seen.set(post.id, summary(post));
+  });
+  let spot = null;
+  // Now and then TikTok shows a profile without its tabs. Loading it again helps.
+  for (let tries = 0; !spot && tries < 2; tries++) {
+    await tab.goto(`https://www.tiktok.com/@${username}?lang=en`);
+    spot = await findSpot(tab, SELECTORS.repostTab, tries ? 15_000 : 8000);
     await checkForCaptcha(tab);
+  }
+  if (!spot) {
     throw new Error(`No Reposts tab on @${username}. Check that it isn’t hidden in TikTok’s privacy settings.`);
   }
   await tab.click(spot);
@@ -51,7 +61,9 @@ async function list(tab, username, onProgress) {
           .filter((a) => !a.href.toLowerCase().includes(`/@${me.toLowerCase()}/`));
     return anchors.map((a) => a.href);
   };
-  return scrollThrough(tab, collect, [SELECTORS.repostItem, username], parseLinks, onProgress, () => checkForCaptcha(tab));
+  const items = await scrollThrough(tab, collect, [SELECTORS.repostItem, username], parseLinks, onProgress, () => checkForCaptcha(tab));
+  await tab.stopOverhearing();
+  return items.map((item) => ({ ...item, seen: seen.get(item.id) }));
 }
 
 // ---------- reading one repost ----------
@@ -72,30 +84,49 @@ function pageDetails(id) {
   const video = document.querySelector('video');
   const slides = [...document.querySelectorAll('.swiper-slide img')].map((i) => i.src);
   if (!post && !(video?.readyState >= 1) && !slides.length) return null;
-  const images = (post?.imagePost?.images ?? []).map((i) => i.imageURL?.urlList?.[0]).filter(Boolean);
-  const subs = post?.video?.subtitleInfos ?? [];
-  const sub = subs.find((s) => /^en/i.test(s.LanguageCodeName ?? '')) ?? subs[0];
+  return { post: post ?? { desc: document.querySelector('[data-e2e="browse-video-desc"]')?.innerText }, slides: [...new Set(slides)] };
+}
+
+/** The parts of TikTok's description of a post that have words in them. */
+function summary({ desc, textExtra, stickersOnItem, imagePost, video }) {
+  const images = (imagePost?.images ?? []).map((i) => i.imageURL?.urlList?.[0]).filter(Boolean);
+  const subs = video?.subtitleInfos ?? [];
   return {
-    caption: post?.desc ?? document.querySelector('[data-e2e="browse-video-desc"]')?.innerText ?? '',
-    hashtags: (post?.textExtra ?? []).map((t) => t.hashtagName).filter(Boolean),
-    stickers: (post?.stickersOnItem ?? []).flatMap((s) => s.stickerText ?? []),
-    cover: post?.video?.cover || images[0] || null,
-    transcriptUrl: sub?.Url ?? null,
-    images: images.length ? images : [...new Set(slides)],
+    caption: desc ?? '',
+    hashtags: (textExtra ?? []).map((t) => t.hashtagName).filter(Boolean),
+    stickers: (stickersOnItem ?? []).flatMap((s) => s.stickerText ?? []),
+    cover: video?.cover || images[0] || null,
+    transcriptUrl: (subs.find((s) => /^en/i.test(s.LanguageCodeName ?? '')) ?? subs[0])?.Url ?? null,
+    images,
   };
+}
+
+async function readWords(details, from, report) {
+  report.add('Caption', details.caption);
+  report.add('Hashtags', details.hashtags.map((t) => `#${t}`).join(' '));
+  details.stickers.forEach((t) => report.add('On screen', t));
+  if (details.transcriptUrl) await readTranscript(from, details.transcriptUrl, report);
+}
+
+/** Reads everything but the video itself, from what the list said. complete: there was nothing more to read. */
+async function skim({ seen }, ocr, signal) {
+  const report = makeReport();
+  await readWords(seen, { signal }, report);
+  if (seen.images.length) await readImages({ signal }, seen.images, ocr, report);
+  else if (seen.cover) await readImages({ signal }, [seen.cover], ocr, report, 'Cover', true);
+  return { caption: seen.caption, cover: seen.cover, segments: report.segments, gaps: [], complete: seen.images.length > 0 && !report.gaps.length };
 }
 
 async function read(tab, item, ocr) {
   await tab.goto(`${item.url}?lang=en`);
-  const details = await tab.waitFor(pageDetails, [item.id]);
+  const page = await tab.waitFor(pageDetails, [item.id]);
   await checkForCaptcha(tab);
-  if (!details) throw new Error('The post didn’t load. It may be deleted or private.');
+  if (!page) throw new Error('The post didn’t load. It may be deleted or private.');
 
+  const details = summary(page.post);
+  if (!details.images.length) details.images = page.slides;
   const report = makeReport();
-  report.add('Caption', details.caption);
-  report.add('Hashtags', details.hashtags.map((t) => `#${t}`).join(' '));
-  details.stickers.forEach((t) => report.add('On screen', t));
-  if (details.transcriptUrl) await readTranscript(tab, details.transcriptUrl, report);
+  await readWords(details, tab, report);
   if (details.images.length) await readImages(tab, details.images, ocr, report);
   else if (item.kind === 'photo') report.gaps.push('slides');
   else await readVideo(tab, ocr, report);
@@ -198,6 +229,7 @@ export default {
   account,
   list,
   read,
+  skim,
   remove,
   removeVerb: 'Unrepost',
   canRemoveEvery: true,

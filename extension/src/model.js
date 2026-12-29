@@ -9,6 +9,7 @@ const file = (name) => chrome.runtime.getURL(name);
 const LONGEST = 64; // pieces it reads at once
 const WORDS = 32; // so longer texts are cut up
 const BATCH = 16;
+const PICTURE = /^(Cover|Slide|Picture|On screen)/;
 
 /** Long texts become overlapping stretches, so nothing is cut in half unseen. */
 export function stretches(text) {
@@ -69,15 +70,20 @@ export async function askModel(segments) {
  */
 export async function checkHere(segments, enabled) {
   const words = checkLocally(segments, enabled);
-  // A bare list of hashtags isn't language. The word lists read those.
-  const readable = segments.filter((s) => s.where !== 'Hashtags' && (s.text.match(/\p{L}{3,}/gu) ?? []).length > 1);
+  // Hashtags aren't language, and the model guesses wildly at them. The word lists read those.
+  const readable = segments
+    .filter((s) => s.where !== 'Hashtags' && s.where !== 'Tags')
+    .map((s) => ({ ...s, text: s.text.replace(/#[\p{L}\p{N}_]+/gu, ' ') }))
+    .filter((s) => (s.text.match(/\p{L}{3,}/gu) ?? []).length > 1);
   if (!readable.length) return words;
   const model = await askModel(readable);
   const found = [...words];
   for (const category of enabled) {
     const m = model[category];
     if (!m || m.level === 'no' || words.some((f) => f.category === category)) continue;
-    found.push({ category, where: m.where, quote: m.quote, critical: CRITICISM.test(m.quote.toLowerCase()), ...(m.level === 'maybe' && { unsure: 'Backscroll isn’t certain about this one.' }) });
+    // Words read off a picture can come out garbled, so the model alone doesn't get those selected.
+    const doubtful = m.level === 'maybe' || PICTURE.test(m.where);
+    found.push({ category, where: m.where, quote: m.quote, critical: CRITICISM.test(m.quote.toLowerCase()), ...(doubtful && { unsure: 'Backscroll isn’t certain about this one.' }) });
   }
   return found;
 }

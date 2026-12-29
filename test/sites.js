@@ -12,16 +12,44 @@ const posts = {
   5: { kind: 'video', author: 'gone', desc: 'mewing tutorial #looksmaxxing', reposted: true, stuck: true },
 };
 export const log = [];
+// How many more times a TikTok profile comes up without its tabs.
+export const flaky = { times: 0 };
 // Who each stand-in site thinks is signed in. null is nobody.
 export const account = { tiktok: 'me', x: 'me', instagram: 'me', youtube: 'mychannel', reddit: 'myname' };
 // Pages opened, to prove nobody else's were.
 export const opened = [];
+
+// A long list, loaded 30 at a time the way TikTok does it.
+export const many = { count: 0, cover: () => file('blank.png') };
+const long = (i) => ({
+  id: String(1000 + i), desc: i % 50 === 7 ? `I lied on my resume, part ${i}` : `sunday lunch with my family number ${i}`, textExtra: [{ hashtagName: 'fyp' }],
+  video: { cover: `https://www.tiktok.com/cover/${i}.png`, subtitleInfos: i % 3 ? [] : [{ LanguageCodeName: 'eng-US', Url: `https://www.tiktok.com/talk/${i}.vtt` }] },
+});
 
 export function tiktok(req) {
   const { pathname } = new URL(req.url, 'https://x');
   if (/^\/(video|clean)\.webm$/.test(pathname)) return { type: 'video/webm', body: file(pathname.slice(1)) };
   if (pathname === '/slide.png') return { type: 'image/png', body: file('slide.png') };
   if (pathname === '/sub.vtt') return { type: 'text/vtt', body: 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nhow to shoplift\n' };
+  if (pathname.startsWith('/cover/')) return { type: 'image/png', body: many.cover(parseInt(pathname.slice(7), 10)) };
+  if (pathname.startsWith('/talk/')) return { type: 'text/vtt', body: 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\npass the potatoes please and thank you\n' };
+  if (pathname === '/api/repost/item_list/') {
+    const from = +new URL(req.url, 'https://x').searchParams.get('cursor');
+    return { type: 'application/json', body: JSON.stringify({ itemList: Array.from({ length: Math.min(30, many.count - from) }, (_, i) => long(from + i)) }) };
+  }
+  if (pathname === '/@many') {
+    return html(`<button data-e2e="repost-tab">Reposts</button><div id=g></div><script>
+      let next = 0, busy = false;
+      const more = async () => {
+        if (busy || next >= ${many.count}) return;
+        busy = true;
+        const { itemList } = await (await fetch('/api/repost/item_list/?cursor=' + next)).json();
+        next += itemList.length;
+        g.insertAdjacentHTML('beforeend', itemList.map((p) => '<div data-e2e="user-repost-item" style="height:60px"><a href="/@someone/video/' + p.id + '">x</a></div>').join(''));
+        busy = false;
+      };
+      document.querySelector('button').onclick = () => { more(); onscroll = () => { if (scrollY + innerHeight > document.body.scrollHeight - 2500) more(); }; };</script>`);
+  }
   const act = pathname.match(/^\/toggle\/(\d)$/);
   if (act) {
     const p = posts[act[1]];
@@ -31,6 +59,7 @@ export function tiktok(req) {
   }
   const context = { 'webapp.app-context': account.tiktok ? { user: { uniqueId: account.tiktok } } : {} };
   if (pathname === '/') return html(`<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({ __DEFAULT_SCOPE__: context })}</script>`);
+  if (pathname === '/@me' && flaky.times-- > 0) return html('a profile without its tabs, as TikTok sometimes shows');
   if (pathname === '/@me') {
     // Tiles arrive in two loads, and only after the tab is clicked.
     return html(`<a href="/@me/video/99">my own post</a><button data-e2e="repost-tab">Reposts</button><div id=g></div><div style="height:2000px"></div><script>
@@ -40,9 +69,9 @@ export function tiktok(req) {
   }
   // The real site only opens slideshows at their /video/ address.
   if (/\/photo\//.test(pathname)) return html('Page not available');
-  const m = pathname.match(/^\/@\w+\/video\/(\d)$/);
+  const m = pathname.match(/^\/@\w+\/video\/(\d+)$/);
   if (m) {
-    const p = posts[m[1]];
+    const p = posts[m[1]] ?? { desc: 'sunday lunch', kind: 'video' };
     const data = { __DEFAULT_SCOPE__: { ...context, 'webapp.video-detail': { itemInfo: { itemStruct: {
       id: m[1], desc: p.desc, textExtra: [], stickersOnItem: [],
       video: { cover: 'https://www.tiktok.com/slide.png', subtitleInfos: m[1] === '1' ? [{ LanguageCodeName: 'eng-US', Url: 'https://www.tiktok.com/sub.vtt' }] : [] },

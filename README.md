@@ -73,13 +73,20 @@ The depth slider picks how hard Backscroll looks:
 | Careful | It reads each post up to five times, once for each group of categories |
 | Deep | The same, then it's asked again about each thing it found |
 
-Backscroll's own AI is a 22 MB language model taught with about 108,000 examples. On 264 made-up posts it had never seen, the built-in check flagged 70% of the bad ones for the right reason and 11% of the harmless ones by mistake. Only 3% of the harmless ones were selected for removal. Those posts were written for the test, so real ones may go better or worse. `training/README.md` has the details.
+Backscroll's own AI is a 22 MB language model taught with about 157,000 examples. On 795 made-up posts kept out of its training, the built-in check flagged 80% of the bad ones for the right reason, and 17% of the harmless ones by mistake. It selected 6% of the harmless ones for removal, so look through the list before you unrepost. Those posts were written for the test by a language model, and so were many of the training examples, so real posts may well go worse. `training/README.md` has the details.
 
 The other depths use [Chrome's built-in AI](https://github.com/webmachinelearning/prompt-api), which also runs on your processor and memory. [Google's requirements](https://developer.chrome.com/docs/ai/prompt-api) are an up-to-date Chrome on Windows 10 or 11, macOS 13 or later, Linux or a Chromebook Plus, 22 GB of free space, and either 16 GB of memory with 4 processor cores or a graphics card with more than 4 GB. Chrome downloads the model once, when you press “Download Chrome’s AI”, over a connection without a data limit. Google says no data is sent when the model is used.
 
 It's a small model, so expect it to miss more than a big one would. Chrome lists English, Spanish, Japanese, German and French as supported, so Patois is a gamble. If the built-in check notices something Chrome's AI didn't, the post is still listed, but not selected.
 
-Reading posts takes memory too, so Backscroll opens one to three tabs at once, depending on the computer.
+## Two passes
+
+On TikTok with depth set to “Built in”, a scan has two passes:
+
+1. **Checking.** The repost list already carries each post's caption, hashtags, transcript address, cover and slides, about 30 posts at a time. Backscroll reads those as the page loads them, so nothing has to be opened. A list of 10,000 took 36 minutes on a computer with 4 processor cores, or about 16,500 an hour. That was on the stand-in site, so the real one may load its list more slowly.
+2. **Watching.** Videos that came up clean are then opened one by one, and Backscroll reads the words on screen once a second. That takes several seconds or more for each. You can stop at any point, keep the results and carry on later.
+
+The other sites, and the depths that use Chrome's AI, open every post. Backscroll opens one to three tabs at once for that, depending on the computer. `node test/speed.js 1000 cover.jpg` measures the first pass.
 
 ## What's been checked against the real sites
 

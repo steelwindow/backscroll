@@ -97,9 +97,9 @@ export async function readTranscript(tab, url, report) {
   }
 }
 
-export async function readImages(tab, urls, ocr, report, name = 'Slide') {
+export async function readImages(tab, urls, ocr, report, name = 'Slide', quick = false) {
   const results = await Promise.allSettled(
-    urls.map(async (url) => ocr.read(await (await fetchOk(url, tab.signal)).blob())),
+    urls.map(async (url) => ocr.read(await (await fetchOk(url, tab.signal)).blob(), quick)),
   );
   if (tab.signal.aborted) throw new Stopped();
   results.forEach((r, i) => {

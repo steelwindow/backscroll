@@ -1,4 +1,4 @@
-# Sets the limits on one half of the hand-written posts, then marks it on the other.
+# Sets the limits on one set of made-up posts. The other set is for the end.
 import json,random,sys,re,numpy as np,pandas as pd,onnxruntime as ort
 from tokenizers import BertWordPieceTokenizer
 import data; from data import CATS,IX
@@ -13,7 +13,9 @@ def score(ts):
 rows,held=data.build(); used={r[0] for r in rows}
 g=pd.concat(pd.read_csv(f'data/go{i}.csv',usecols=['text']) for i in (1,2,3)).text.drop_duplicates(); fresh=[t for t in g if t not in used][:4000]
 F=score(fresh)
-T=[json.loads(l) for l in open('data/test.jsonl')]; random.Random(1).shuffle(T); dev,test=T[::2],T[1::2]
+dev=[json.loads(l) for l in open('data/test.jsonl')]  # for choosing the limits
+seen={t.lower() for t,_ in data.WRITTEN}
+test=[t for t in map(json.loads,open('../exam2/test2.jsonl')) if t['text'].lower() not in seen]  # looked at once, at the end
 def lab(t): 
     y=np.zeros(len(CATS),bool); y[[IX[c] for c in t['labels']]]=1; return y
 def mark(posts,lim,name):

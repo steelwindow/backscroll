@@ -46,6 +46,7 @@ export class Workspace {
       if (method === 'Page.screencastFrame' && ours(tabId)) {
         chrome.debugger.sendCommand({ tabId }, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
       }
+      this.tabs.find((t) => t.id === tabId)?.onNetwork?.(method, params);
     };
     chrome.debugger.onEvent.addListener(this.onEvent);
     chrome.debugger.onDetach.addListener(this.onDetach);
@@ -124,6 +125,27 @@ class ControlledTab {
   async goto(url) {
     const { errorText } = await this.send('Page.navigate', { url });
     if (errorText) throw new Error(`Couldn't load the page (${errorText})`);
+  }
+
+  /** Hands over what the page itself loads from addresses containing `part`. It asks the site for nothing extra. */
+  async overhear(part, tell) {
+    const wanted = new Set();
+    this.onNetwork = async (method, { requestId, response }) => {
+      if (method === 'Network.responseReceived' && response.url.includes(part)) wanted.add(requestId);
+      if (method !== 'Network.loadingFinished' || !wanted.delete(requestId)) return;
+      try {
+        const { body, base64Encoded } = await this.send('Network.getResponseBody', { requestId });
+        tell(JSON.parse(base64Encoded ? new TextDecoder().decode(Uint8Array.from(atob(body), (c) => c.charCodeAt(0))) : body));
+      } catch {
+        // Then those posts are opened one by one instead.
+      }
+    };
+    await this.send('Network.enable');
+  }
+
+  async stopOverhearing() {
+    this.onNetwork = null;
+    await this.send('Network.disable');
   }
 
   /** Re-runs fn in the page until it returns something truthy. Null on timeout. */

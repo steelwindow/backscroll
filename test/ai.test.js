@@ -98,3 +98,20 @@ test('a browser without the AI still scans, and says why', { timeout: 60_000 }, 
   await scan(app, 'tiktok', 'me');
   assert.equal(Object.keys(await results(app)).length, 5);
 });
+
+test('the built-in AI ignores hashtags, and doesn’t select a post over words in a picture', { timeout: 40_000 }, async (t) => {
+  const { app, stop } = await start();
+  t.after(stop);
+  const check = (where, text) => app.evaluate(async (segment) => {
+    const { checkHere } = await import('./src/model.js');
+    const { CATEGORIES } = await import('./src/rules.js');
+    return (await checkHere([segment], CATEGORIES.map((c) => c.id))).map((f) => ({ unsure: !!f.unsure, quote: f.quote }));
+  }, { where, text });
+  const lie = 'made up two years at a bank and the interviewer ate it up, start monday';
+  assert.deepEqual(await check('Caption', '#police #officer #beauty #targetaudience'), []);
+  const typed = await check('Caption', `${lie} #monday`);
+  assert.ok(typed.some((f) => !f.unsure), 'sure about a caption');
+  assert.ok(typed.every((f) => !f.quote.includes('#')));
+  const read = await check('Cover 1', lie);
+  assert.ok(read.length && read.every((f) => f.unsure), 'listed, but not selected');
+});

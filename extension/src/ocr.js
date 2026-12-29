@@ -6,11 +6,14 @@ const file = (name) => chrome.runtime.getURL(`vendor/${name}`);
 // The sites serve WebP, AVIF and more. The browser can open them all; the text
 // reader can't, so hand it PNG. Twice: as it is, and with everything but white
 // blacked out, since most text laid over videos is white and gets lost in the scene.
-async function twoWays(image) {
+const LONGEST = 1100; // pixels. More takes longer and reads no better
+async function twoWays(image, longest) {
   const bitmap = await createImageBitmap(image instanceof Blob ? image : await (await fetch(image)).blob());
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(bitmap, 0, 0);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   const plain = await canvas.convertToBlob({ type: 'image/png' });
   const picture = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -29,7 +32,7 @@ async function twoWays(image) {
 
 export async function startOcr() {
   const scheduler = Tesseract.createScheduler();
-  const count = Math.max(1, Math.min(6, Math.floor(navigator.hardwareConcurrency / 2)));
+  const count = Math.max(1, Math.min(8, Math.floor(navigator.hardwareConcurrency / 2))); // more only get in each other’s way
   const workers = await Promise.all(
     Array.from({ length: count }, () =>
       Tesseract.createWorker('eng', 1, {
@@ -46,17 +49,26 @@ export async function startOcr() {
     await w.setParameters({ tessedit_pageseg_mode: '11' });
     scheduler.addWorker(w);
   }
+  const words = async (png) => {
+    const { data } = await scheduler.addJob('recognize', png, {}, { blocks: true });
+    return (data.blocks ?? [])
+      .flatMap((b) => b.paragraphs)
+      .flatMap((p) => p.lines)
+      .flatMap((l) => l.words)
+      // Busy backgrounds produce junk "words"; keep the ones it is sure about.
+      .filter((w) => w.confidence >= 60 && /[\p{L}\p{N}]/u.test(w.text))
+      .map((w) => w.text).join(' ');
+  };
   return {
-    /** image: a Blob, or a JPEG data URL from a screenshot. → [text], one for each way of reading it */
-    async read(image) {
-      const results = await Promise.all((await twoWays(image)).map((png) => scheduler.addJob('recognize', png, {}, { blocks: true })));
-      return results.map(({ data }) => (data.blocks ?? [])
-        .flatMap((b) => b.paragraphs)
-        .flatMap((p) => p.lines)
-        .flatMap((l) => l.words)
-        // Busy backgrounds produce junk "words"; keep the ones it is sure about.
-        .filter((w) => w.confidence >= 60 && /[\p{L}\p{N}]/u.test(w.text))
-        .map((w) => w.text).join(' ')).filter(Boolean);
+    /**
+     * image: a Blob, or a JPEG data URL from a screenshot. → [text], one for each way of reading it.
+     * quick: for covers. Smaller, and once is enough if the white text says plenty.
+     */
+    async read(image, quick = false) {
+      const [plain, white] = await twoWays(image, quick ? 640 : LONGEST);
+      if (!quick) return (await Promise.all([plain, white].filter(Boolean).map(words))).filter(Boolean);
+      const first = white ? await words(white) : '';
+      return first.split(' ').length >= 5 ? [first] : [first, await words(plain)].filter(Boolean);
     },
     stop: () => scheduler.terminate(),
   };
