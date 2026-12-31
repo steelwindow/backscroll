@@ -15,7 +15,7 @@ Checks your own reposts and posts for things you wouldn't want tied to your name
 
 | | Finds | Reads | Takes down |
 |---|---|---|---|
-| TikTok | Your public Reposts tab | Caption, hashtags, transcript, words in videos and slides | Yes |
+| TikTok | Your public Reposts tab | Caption, hashtags, transcript, words in videos and slides, and what's around the post (see “Clues”) | Yes |
 | X | Reposts on your profile | Post, quoted post, words in pictures and videos | Yes |
 | Instagram | Your Reposts tab | Caption, words in slides and reels (no speech) | You do it |
 | YouTube | Your videos, Shorts, public playlists | Title, description, tags, transcript, words on screen | You do it |
@@ -73,7 +73,7 @@ The depth slider picks how hard Backscroll looks:
 | Careful | It reads each post up to five times, once for each group of categories |
 | Deep | The same, then it's asked again about each thing it found |
 
-Backscroll's own AI is a 22 MB language model taught with about 179,000 examples. On 795 made-up posts kept out of its training, the built-in check flagged 84% of the bad ones for the right reason, and 18% of the harmless ones by mistake. It selected 6% of the harmless ones for removal, so look through the list before you unrepost. Those posts were written for the test by a language model, and so were many of the training examples, so real posts may well go worse. On 240 made-up comments it was 75% and 22%. `training/README.md` has the details.
+Backscroll's own AI is a 22 MB language model taught with about 1.4 million examples, some 30,000 for each category. Most are variations: about 19,000 different lines were written for it, with typos, disguised spellings and codewords mixed in. On 795 made-up posts kept out of its training, the built-in check flagged 88% of the bad ones for the right reason, and 14% of the harmless ones by mistake. It selected 6% of the harmless ones for removal, so look through the list before you unrepost. On 132 harder posts that mostly only hint at what they're about, it got 56 of 64 bad ones right, but also flagged 27 of 68 harmless ones. Those posts were written for the test by a language model, and so were many of the training examples, so real posts may go worse. `training/README.md` has the details.
 
 The word lists also see through disguised spellings such as `l00ksmaxx` or `r*pe`. Words that are often innocent, such as “send” or “ER”, are only looked for in your own comments and messages, and are listed without being selected.
 
@@ -81,11 +81,23 @@ The other depths use [Chrome's built-in AI](https://github.com/webmachinelearnin
 
 It's a small model, so expect it to miss more than a big one would. Chrome lists English, Spanish, Japanese, German and French as supported, so Patois is a gamble. If the built-in check notices something Chrome's AI didn't, the post is still listed, but not selected.
 
+## Clues
+
+Some posts only give themselves away through hints, so after the word lists and the AI, `extension/src/clues.js` looks for:
+
+- **Codewords.** `extension/src/codes.js` holds about 3,000 codewords, hashtags, emoji codes and nicknames, with what each one means. Most are ordinary words too, so those count as half a clue. A language model wrote the list from memory, so expect a few wrong or missing ones.
+- **Odd capitals**, such as “jokER” for Elliot Rodger.
+- **On TikTok, what's around the post:** the sound, the account's name, the searches TikTok suggests next, and what up to 40 public comments point to.
+
+One weak hint does nothing. Enough of them together list the post, with the reasons, but never select it. Rude, flirty or political comments turn up under anything, so for those subjects there has to be a hint in the post too. Suggested searches and comments are only there once a video is opened, so they belong to the second pass. Comments are thrown away once they've been counted.
+
+Reading comments has only been tested on the stand-in site: the live comment panel didn't load in the signed-out test browser. Codes used to sexualise children aren't on the list.
+
 ## Two passes
 
 On TikTok with depth set to “Built in”, a scan has two passes:
 
-1. **Checking.** The repost list already carries each post's caption, hashtags, transcript address, cover and slides, about 30 posts at a time. Backscroll reads those as the page loads them, so nothing has to be opened. A list of 10,000 took 36 minutes on a computer with 4 processor cores, or about 16,500 an hour. That was on the stand-in site, so the real one may load its list more slowly.
+1. **Checking.** The repost list already carries each post's caption, hashtags, transcript address, cover and slides, about 30 posts at a time. Backscroll reads those as the page loads them, so nothing has to be opened. A list of 400 went at about 20,500 an hour on a computer with 4 processor cores. That was on the stand-in site, so the real one may load its list more slowly.
 2. **Watching.** Videos that came up clean are then opened one by one, and Backscroll reads the words on screen once a second. That takes several seconds or more for each. You can stop at any point, keep the results and carry on later.
 
 The other sites, and the depths that use Chrome's AI, open every post. Backscroll opens one to three tabs at once for that, depending on the computer. `node test/speed.js 1000 cover.jpg` measures the first pass.

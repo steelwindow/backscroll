@@ -26,6 +26,13 @@ const long = (i) => ({
   video: { cover: `https://www.tiktok.com/cover/${i}.png`, subtitleInfos: i % 3 ? [] : [{ LanguageCodeName: 'eng-US', Url: `https://www.tiktok.com/talk/${i}.vtt` }] },
 });
 
+// Posts that only give themselves away through what's around them.
+const odd = {
+  7001: { desc: 'jokER era', music: { title: 'original sound', authorName: 'me' } },
+  7002: { desc: 'my outfit today', music: { title: 'Pumped Up Kicks', authorName: 'a band' }, comments: ['TCC fr', 'columbine fit', 'the wrath shirt lol', 'cute'] },
+  7003: { desc: 'my outfit today', music: { title: 'Pumped Up Kicks', authorName: 'a band' }, comments: ['cute', 'where is the top from', 'love it'] },
+};
+
 export function tiktok(req) {
   const { pathname } = new URL(req.url, 'https://x');
   if (/^\/(video|clean)\.webm$/.test(pathname)) return { type: 'video/webm', body: file(pathname.slice(1)) };
@@ -59,6 +66,8 @@ export function tiktok(req) {
   }
   const context = { 'webapp.app-context': account.tiktok ? { user: { uniqueId: account.tiktok } } : {} };
   if (pathname === '/') return html(`<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({ __DEFAULT_SCOPE__: context })}</script>`);
+  if (pathname === '/@clues') return html(`<button data-e2e="repost-tab">Reposts</button>${Object.keys(odd).map((id) => `<div data-e2e="user-repost-item"><a href="/@fits/video/${id}">x</a></div>`).join('')}`);
+  if (pathname === '/api/comment/list/') return { type: 'application/json', body: JSON.stringify({ comments: (odd[new URL(req.url, 'https://x').searchParams.get('id')]?.comments ?? []).map((text) => ({ text })) }) };
   if (pathname === '/@me' && flaky.times-- > 0) return html('a profile without its tabs, as TikTok sometimes shows');
   if (pathname === '/@me') {
     // Tiles arrive in two loads, and only after the tab is clicked.
@@ -71,9 +80,9 @@ export function tiktok(req) {
   if (/\/photo\//.test(pathname)) return html('Page not available');
   const m = pathname.match(/^\/@\w+\/video\/(\d+)$/);
   if (m) {
-    const p = posts[m[1]] ?? { desc: 'sunday lunch', kind: 'video' };
+    const p = posts[m[1]] ?? { desc: 'sunday lunch', kind: 'video', ...odd[m[1]] };
     const data = { __DEFAULT_SCOPE__: { ...context, 'webapp.video-detail': { itemInfo: { itemStruct: {
-      id: m[1], desc: p.desc, textExtra: [], stickersOnItem: [],
+      id: m[1], desc: p.desc, textExtra: [], stickersOnItem: [], music: p.music, author: { uniqueId: 'fits' }, stats: { commentCount: p.comments?.length ?? 0 },
       video: { cover: 'https://www.tiktok.com/slide.png', subtitleInfos: m[1] === '1' ? [{ LanguageCodeName: 'eng-US', Url: 'https://www.tiktok.com/sub.vtt' }] : [] },
       ...(p.slide && { imagePost: { images: [{ imageURL: { urlList: ['https://www.tiktok.com/slide.png'] } }] } }),
     } } } } };
@@ -81,8 +90,9 @@ export function tiktok(req) {
       ${p.slide ? '' : `<video src="/${p.video ? 'video' : 'clean'}.webm" autoplay muted width=360 height=640></video>
       ${p.video ? `<style>video { transform: translateX(40px); } .tip { position: fixed; inset: 0; z-index: 2147483647; background: #000d; color: #fff; font: 40px sans-serif }</style>
         <script>setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<div class=tip>Scroll to browse your feed<button>Got it</button></div>'),700)</script>` : ''}`}
+      ${p.comments ? `<button data-e2e="comment-icon" onclick="fetch('/api/comment/list/?id=${m[1]}')">Comments</button>` : ''}
       <button data-e2e="share-icon">Share</button><div id=menu></div><script>
-      document.querySelector('button').onclick=()=>{menu.innerHTML='<div data-e2e="${m[1] === '2' ? 'video-share-repost' : 'share-repost'}"><div tabindex=0><p>${p.reposted && account.tiktok === 'me' ? 'Remove repost' : 'Repost'}</p></div></div>';
+      document.querySelector('[data-e2e="share-icon"]').onclick=()=>{menu.innerHTML='<div data-e2e="${m[1] === '2' ? 'video-share-repost' : 'share-repost'}"><div tabindex=0><p>${p.reposted && account.tiktok === 'me' ? 'Remove repost' : 'Repost'}</p></div></div>';
       menu.firstChild.onclick=()=>fetch('/toggle/${m[1]}')}</script>`);
   }
   return { type: 'text/plain', body: 'ok' };

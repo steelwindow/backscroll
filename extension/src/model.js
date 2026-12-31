@@ -2,6 +2,7 @@
 // this computer, so it needs no download and sends nothing. How it was trained
 // and how well it does: training/README.md.
 import * as ort from '../vendor/ort.wasm.bundle.min.mjs';
+import { AROUND, followClues } from './clues.js';
 import { CRITICISM, checkLocally } from './rules.js';
 import { makeTokenizer } from './tokens.js';
 
@@ -10,6 +11,7 @@ const LONGEST = 64; // pieces it reads at once
 const WORDS = 32; // so longer texts are cut up
 const BATCH = 16;
 const SPOKEN_LIMIT = 0.9; // talk is cut into stretches with no full stops, and it's easily misread
+const PICTURE_LIMIT = 0.7; // words read off a picture are often garbled
 const PICTURE = /^(Cover|Slide|Picture|On screen)/;
 
 /** Long texts become overlapping stretches, so nothing is cut in half unseen. */
@@ -83,16 +85,32 @@ export async function askModel(segments) {
     let best = 0;
     rows.forEach((row, i) => { if (row[c] > rows[best][c]) best = i; });
     const value = rows[best]?.[c] ?? 0;
-    return [category, { score: value, ...parts[best], level: value >= sure ? 'sure' : value >= maybe ? 'maybe' : 'no' }];
+    return [category, { score: value, ...parts[best], level: value >= sure ? 'sure' : value >= (PICTURE.test(parts[best].where) ? Math.max(maybe, PICTURE_LIMIT) : maybe) ? 'maybe' : 'no' }];
   }));
 }
 
+/** → for each text, {category: score} */
+async function scoreEach(texts) {
+  if (!texts.length) return [];
+  const model = await ready();
+  const names = Object.keys(model.limits);
+  return (await score(model, texts.map((t) => stretches(t)[0]))).map((row) => Object.fromEntries(names.map((c, i) => [c, row[i]])));
+}
+
 /**
- * The check every scan gets: word lists first, then the model,
- * which adds what they miss and never overrules them.
+ * The check every scan gets: word lists first, then the model, which adds what
+ * they miss and never overrules them, then the clues around the post.
  * → [{category, where, quote, critical, unsure}], unsure: why it isn't selected for removal
  */
-export async function checkHere(segments, enabled) {
+export async function checkHere(everything, enabled) {
+  const segments = everything.filter((s) => !AROUND.has(s.where));
+  const { found, hunch } = await checkPost(segments, enabled);
+  const crowd = await scoreEach(everything.filter((s) => s.where === 'Comments').map((s) => s.text));
+  const rest = enabled.filter((c) => !found.some((f) => f.category === c));
+  return [...found, ...followClues(everything, rest, hunch, crowd)];
+}
+
+async function checkPost(segments, enabled) {
   const words = checkLocally(segments, enabled);
   // Hashtags aren't language, and the model guesses wildly at them. The word lists read those.
   // Nor is what's left of a picture turned round, which is mostly bits of words.
@@ -100,15 +118,16 @@ export async function checkHere(segments, enabled) {
     .filter((s) => !['Hashtags', 'Tags', 'Mirrored words'].includes(s.where))
     .map((s) => ({ ...s, text: s.text.replace(/#[\p{L}\p{N}_]+/gu, ' ') }))
     .filter((s) => (s.text.match(/\p{L}{3,}/gu) ?? []).length > 1);
-  if (!readable.length) return words;
+  if (!readable.length) return { found: words, hunch: {} };
   const { known } = await ready();
   const pictures = readable.filter((s) => PICTURE.test(s.where));
   const clear = new Set(clearest(pictures.map((s) => s.text), known));
   const judged = readable.filter((s) => !PICTURE.test(s.where) || clear.delete(s.text));
-  if (!judged.length) return words;
+  if (!judged.length) return { found: words, hunch: {} };
   const spoken = judged.filter((s) => s.where === 'Spoken');
   const rest = judged.filter((s) => s.where !== 'Spoken');
   const model = rest.length ? await askModel(rest) : {};
+  const hunch = Object.fromEntries(Object.entries(model).map(([category, m]) => [category, m.score]));
   for (const [category, m] of Object.entries(spoken.length ? await askModel(spoken) : {})) {
     if (m.score >= SPOKEN_LIMIT && m.level !== 'no' && (model[category]?.level ?? 'no') === 'no') model[category] = { ...m, level: 'maybe' };
   }
@@ -120,5 +139,5 @@ export async function checkHere(segments, enabled) {
     const doubtful = m.level === 'maybe' || PICTURE.test(m.where);
     found.push({ category, where: m.where, quote: m.quote, critical: CRITICISM.test(m.quote.toLowerCase()), ...(doubtful && { unsure: 'Backscroll isn’t certain about this one.' }) });
   }
-  return found;
+  return { found, hunch };
 }

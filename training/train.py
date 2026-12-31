@@ -4,7 +4,7 @@ from data import build,CATS,IX; from net import Net,load_base
 torch.manual_seed(7); torch.set_num_threads(4)
 EPOCHS=float(sys.argv[1]); OUT=sys.argv[2]
 tok=BertWordPieceTokenizer('base/onnx/vocab.txt',lowercase=True); tok.enable_truncation(64)
-rows,held=build()
+rows,held=__import__('big').big()[:2] if 'big' in sys.argv else build()
 def enc(ts): return [e.ids for e in tok.encode_batch([t for t in ts])]
 X=enc([r[0] for r in rows]); Y=np.full((len(rows),len(CATS)),-1,np.float32)
 for i,(_,y,_) in enumerate(rows):
@@ -27,5 +27,6 @@ for s,b in zip(range(steps),batches()):
     l=torch.nn.functional.binary_cross_entropy_with_logits(net(ids,m),y.clamp(min=0),reduction='none',pos_weight=torch.tensor(3.))
     k=(y>=0).float(); loss=(l*k).sum()/k.sum()*10
     opt.zero_grad(); loss.backward(); torch.nn.utils.clip_grad_norm_(net.parameters(),1.); opt.step(); sch.step(); run=.98*run+.02*loss.item() if s else loss.item()
+    if 'big' in sys.argv and s and s%4000==0: torch.save(net.state_dict(),OUT.replace('.pt',f'-{s}.pt'))
     if s%50==0: print(s,steps,round(run,4),round(time.time()-t),flush=True)
 torch.save(net.state_dict(),OUT); print('saved')

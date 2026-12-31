@@ -54,16 +54,6 @@ test('“may be criticising” is judged per segment, not from a stray word else
   assert.equal(warn.critical, true, 'a warning in the same segment still counts');
 });
 
-test('nods to school shooters are listed but not selected, and one weak sign isn’t enough', () => {
-  const check = (...texts) => checkLocally(texts.map((text) => ({ where: 'Caption', text })), all).filter((f) => f.category === 'threats');
-  for (const texts of [['#rampaging', 'WRATH'], ['columbine edit'], ['#tcctok'], ['NATURAL SELECTION', 'rampage']]) {
-    const hits = check(...texts);
-    assert.equal(hits.length, 1, texts.join());
-    assert.match(hits[0].unsure, /school shooter/);
-  }
-  for (const texts of [['the grapes of WRATH'], ['Rampage was a great film'], ['natural selection in finches'], ['tcc registration is open']]) assert.deepEqual(check(...texts), [], texts.join());
-});
-
 test('disguised spellings are seen through, and quoted as written', () => {
   const hits = (text) => checkLocally([{ where: 'Caption', text }], all);
   for (const [text, category, quote] of [

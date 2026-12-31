@@ -11,6 +11,7 @@ import { startOcr } from './src/ocr.js';
 import { CATEGORIES, GROUPS, checkWatchWords } from './src/rules.js';
 import { AGES, PARENT, REQUIRED, SENT, hasRequired, isCurrent, record } from './src/consent.js';
 import { sentBy } from './src/sent.js';
+import { AROUND } from './src/clues.js';
 import { checkHere } from './src/model.js';
 import { aiStatus, downloadAi, startAi } from './src/ai.js';
 import { START, TOPICS } from './src/support.js';
@@ -212,8 +213,9 @@ async function readAll(platform, workspace, scan, spareTab) {
   const checks = [];
 
   /** → [findings, checked by] */
-  const judge = async ({ segments }) => {
-    const here = await checkHere(segments, categories);
+  const judge = async ({ segments: all }) => {
+    const here = await checkHere(all, categories);
+    const segments = all.filter((s) => !AROUND.has(s.where));
     if (!ai) return [here, 'basic'];
     try {
       const found = await ai.check(segments, categories);
@@ -228,7 +230,7 @@ async function readAll(platform, workspace, scan, spareTab) {
   };
 
   const settle = (item, verdict, checkedBy) => {
-    const findings = [...checkWatchWords(item.segments, settings.watch), ...verdict];
+    const findings = [...checkWatchWords(item.segments.filter((s) => s.where !== 'Comments'), settings.watch), ...verdict];
     Object.assign(item, { findings, checkedBy, segments: undefined });
     item.status = findings.length ? 'flagged' : item.gaps.length ? 'failed' : 'clear';
     if (item.status === 'failed') item.error = `Nothing flagged, but couldn’t read: ${item.gaps.join(', ')}.`;

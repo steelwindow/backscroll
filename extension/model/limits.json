@@ -1,134 +1,134 @@
 {
  "ableism": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "animals": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "bullying": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "conspiracy": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "dishonest": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "drinking": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "driving": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "drugs": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "employer": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "gambling": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "gangs": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "hacking": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "hate": {
-  "sure": 0.95,
-  "maybe": 0.7384
+  "sure": 0.98,
+  "maybe": 0.7052
  },
  "hostile": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "illegalwork": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "leaks": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.65
  },
  "lgbt": {
-  "sure": 0.95,
-  "maybe": 0.5869
+  "sure": 0.98,
+  "maybe": 0.6232
  },
  "looksmax": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "misandry": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "misogyny": {
-  "sure": 0.95,
-  "maybe": 0.6225
+  "sure": 0.98,
+  "maybe": 0.6844
  },
  "overstay": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "politics": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "religion": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "runaway": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "sexual": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "skiving": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "terror": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "theft": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "threats": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "toxic": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "underage": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "visafraud": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  },
  "weapons": {
-  "sure": 0.95,
-  "maybe": 0.3
+  "sure": 0.98,
+  "maybe": 0.5
  }
 }

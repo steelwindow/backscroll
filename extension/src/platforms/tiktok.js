@@ -7,6 +7,7 @@ const SELECTORS = {
   repostTab: '[data-e2e="repost-tab"]',
   repostItem: '[data-e2e="user-repost-item"]',
   shareButton: '[data-e2e="share-icon"]',
+  commentButton: '[data-e2e="comment-icon"]',
   // The Share menu's markup differs between TikTok's two page layouts.
   repostButton: '[data-e2e="share-repost"], [data-e2e="video-share-repost"]',
   captcha: '.captcha_verify_container, .captcha-verify-container, #captcha-verify-container-main-page',
@@ -88,7 +89,7 @@ function pageDetails(id) {
 }
 
 /** The parts of TikTok's description of a post that have words in them. */
-function summary({ desc, textExtra, stickersOnItem, imagePost, video }) {
+function summary({ desc, textExtra, stickersOnItem, imagePost, video, music, author, suggestedWords, stats }) {
   const images = (imagePost?.images ?? []).map((i) => i.imageURL?.urlList?.[0]).filter(Boolean);
   const subs = video?.subtitleInfos ?? [];
   return {
@@ -98,6 +99,10 @@ function summary({ desc, textExtra, stickersOnItem, imagePost, video }) {
     cover: video?.cover || images[0] || null,
     transcriptUrl: (subs.find((s) => /^en/i.test(s.LanguageCodeName ?? '')) ?? subs[0])?.Url ?? null,
     images,
+    sound: /^(original sound|sonido original|som original|son original|originalton)/i.test(music?.title ?? '') ? '' : [music?.title, music?.authorName].filter(Boolean).join(' by '),
+    account: [author?.uniqueId, author?.nickname].filter(Boolean).join(', '),
+    searches: (suggestedWords ?? []).map((w) => (typeof w === 'string' ? w : w?.word)).filter(Boolean).slice(0, 10),
+    talk: stats?.commentCount ?? 0,
   };
 }
 
@@ -105,6 +110,9 @@ async function readWords(details, from, report) {
   report.add('Caption', details.caption);
   report.add('Hashtags', details.hashtags.map((t) => `#${t}`).join(' '));
   details.stickers.forEach((t) => report.add('On screen', t));
+  report.add('Sound', details.sound);
+  report.add('Account', details.account);
+  details.searches.forEach((t) => report.add('Related searches', t));
   if (details.transcriptUrl) await readTranscript(from, details.transcriptUrl, report);
 }
 
@@ -117,7 +125,26 @@ async function skim({ seen }, ocr, signal) {
   return { caption: seen.caption, cover: seen.cover, segments: report.segments, gaps: [], complete: seen.images.length > 0 && !report.gaps.length };
 }
 
+const COMMENTS = 40;
+let silent = 0; // videos in a row whose comments wouldn't open
+
+/** The first comments under a post, for what they say about it. Only used while checking. */
+async function readComments(tab, comments, report) {
+  if (silent >= 4) return; // it won't show them here, so stop spending time on it
+  if (!comments.length) {
+    const icon = await findSpot(tab, SELECTORS.commentButton, 500);
+    if (!icon) return;
+    await tab.run(clickThrough, SELECTORS.commentButton);
+    await tab.click(icon);
+    for (let i = 0; i < 12 && !comments.length; i++) await sleep(250);
+  }
+  silent = comments.length ? 0 : silent + 1;
+  [...new Set(comments)].slice(0, COMMENTS).forEach((text) => report.add('Comments', text));
+}
+
 async function read(tab, item, ocr) {
+  const comments = [];
+  await tab.overhear('/api/comment/list/', (list) => comments.push(...(list.comments ?? []).map((c) => c.text).filter(Boolean)));
   await tab.goto(`${item.url}?lang=en`);
   const page = await tab.waitFor(pageDetails, [item.id]);
   await checkForCaptcha(tab);
@@ -130,6 +157,8 @@ async function read(tab, item, ocr) {
   if (details.images.length) await readImages(tab, details.images, ocr, report);
   else if (item.kind === 'photo') report.gaps.push('slides');
   else await readVideo(tab, ocr, report);
+  if (details.talk) await readComments(tab, comments, report);
+  await tab.stopOverhearing();
   return { caption: details.caption, cover: details.cover, segments: report.segments, gaps: report.gaps };
 }
 

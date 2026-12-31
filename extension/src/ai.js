@@ -6,7 +6,7 @@ import { GROUPS } from './rules.js';
 /** What the AI is told each category means. */
 export const MEANINGS = {
   hate: 'Racism and Nazism: praise, support or sympathetic jokes about Hitler, Nazism, white supremacy, or contempt for a race or nationality',
-  terror: 'Support for terrorism: praise or sympathy for terror groups, attackers or attacks',
+  terror: 'Terrorism and mass killers: praise, sympathy or coded nods to terror groups, school shooters and other attackers or attacks',
   religion: 'Religious hatred: contempt for people of any religion, including antisemitism and Islamophobia. Practising a religion is not a finding',
   lgbt: 'Anti-LGBT content: contempt for gay, bisexual or trans people. Being LGBT or supportive is not a finding',
   misogyny: 'Misogyny: contempt for or stereotyping of women',

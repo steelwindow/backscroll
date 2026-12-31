@@ -7,7 +7,7 @@ export const GROUPS = [
     name: 'Hate and prejudice',
     categories: [
       { id: 'hate', name: 'Racism and Nazism', hint: 'Praise for Hitler, white supremacy, slurs', matters: ['travel', 'work'] },
-      { id: 'terror', name: 'Support for terrorism', hint: 'Praise for terror groups or attacks', matters: ['travel', 'work'] },
+      { id: 'terror', name: 'Terrorism and mass killers', hint: 'Praise for or nods to attackers and terror groups', matters: ['travel', 'work'] },
       { id: 'religion', name: 'Religious hatred', hint: 'Contempt for Jews, Muslims, Christians, Rastas or others', matters: ['travel', 'work'] },
       { id: 'lgbt', name: 'Anti-LGBT content', hint: 'Contempt for gay or trans people', matters: ['work'] },
       { id: 'misogyny', name: 'Misogyny', hint: 'Contempt for women', matters: ['work'] },
@@ -66,7 +66,7 @@ export const GROUPS = [
 ];
 export const CATEGORIES = GROUPS.flatMap((g) => g.categories);
 
-const PATTERNS = {
+export const PATTERNS = {
   hate: [
     /\bhitler\b/, /\bheil\b/, /\b(neo-?)?nazis?m?\b/, /\bwhite (power|supremacy|pride)\b/, /\bgas the\b/, /\b1488\b/,
     /\baustrian painter\b/, /\bmustache man\b/, /\bholocaust\b/, /\bgreat replacement\b/, /\bmein kampf\b/,
@@ -246,25 +246,6 @@ const COMPACT = {
   politics: /trump|maga|biden|election|freepalestine|politic|jlp|pnp|votered|voteblue|votelabour/,
 };
 
-// Nods to school shooters. Each can be innocent (a flower, a film, a shirt), so these are
-// listed but never selected, and the weakest only count when another comes with them.
-const SHOOTERS = /\bcolumbine\b|\b(dylan )?klebold\b|\beric harris\b|#(columbine|tcctok|tcctwt|rampaging\b)|\bschool shooter (edit|fit|outfit|costume|cosplay|drip|aesthetic|core)\b/;
-const SHOOTER_SIGNS = [/\bwrath\b|#wrath\b/, /\bnatural selection\b|#naturalselection\b/, /\brampag(e|ing)\b/, /\btcc\b/, /\breb and vodka\b/, /\btrench ?coat mafia\b/];
-function shooters(segments) {
-  const seen = (sign) => {
-    for (const { where, text } of segments) {
-      const hit = text.toLowerCase().match(sign);
-      if (hit) return { where, quote: text.slice(hit.index, hit.index + hit[0].length), lower: text.toLowerCase() };
-    }
-    return null;
-  };
-  const clear = seen(SHOOTERS);
-  const signs = SHOOTER_SIGNS.map(seen).filter(Boolean);
-  const first = clear ?? (signs.length > 1 ? signs[0] : null);
-  if (!first) return null;
-    return { category: 'threats', where: first.where, quote: first.quote, critical: CRITICISM.test(first.lower), unsure: `This may be a nod to a school shooter${clear ? '' : `, because “${signs[0].quote}” and “${signs[1].quote}” come up together`}. It could also be harmless.` };
-}
-
 // Short things people write themselves, in comments and messages. Said on their own they
 // often mean something, but just as often don't, so they're listed and never selected.
 const OWN = [
@@ -349,10 +330,6 @@ export function checkLocally(segments, enabled) {
       const hit = TYPED.has(where) && text.match(sign);
       if (hit) { findings.push({ category, where, quote: hit[0].trim(), critical: false, unsure }); break; }
     }
-  }
-  if (enabled.includes('threats') && !findings.some((f) => f.category === 'threats')) {
-    const nod = shooters(segments);
-    if (nod) findings.push(nod);
   }
   return findings;
 }
