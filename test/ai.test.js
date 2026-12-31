@@ -115,3 +115,14 @@ test('the built-in AI ignores hashtags, and doesn’t select a post over words i
   const read = await check('Cover 1', lie);
   assert.ok(read.length && read.every((f) => f.unsure), 'listed, but not selected');
 });
+
+test('only the clearest reading of a caption is judged', { timeout: 40_000 }, async (t) => {
+  const { app, stop } = await start();
+  t.after(stop);
+  const kept = await app.evaluate(async (texts) => {
+    const { clearest } = await import('./src/model.js');
+    const vocab = await (await fetch('model/vocab.txt')).text();
+    return clearest(texts, new Set(vocab.split('\n').map((w) => w.trim())));
+  }, ['Men will do ANYTHING but give', 'Men will do ANYTHING but give their girl their phone', 'v do ANYTHINGbut hone a', 'ett hei N gir, WY J a a= 4 Zz', 'mog him bro', 'a second caption about lunch']);
+  assert.deepEqual(kept.sort(), ['Men will do ANYTHING but give their girl their phone', 'a second caption about lunch', 'mog him bro']);
+});

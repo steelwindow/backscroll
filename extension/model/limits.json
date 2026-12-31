@@ -48,8 +48,8 @@
   "maybe": 0.3
  },
  "hate": {
-  "sure": 0.9708,
-  "maybe": 0.8678
+  "sure": 0.95,
+  "maybe": 0.7384
  },
  "hostile": {
   "sure": 0.95,
@@ -65,7 +65,7 @@
  },
  "lgbt": {
   "sure": 0.95,
-  "maybe": 0.7168
+  "maybe": 0.5869
  },
  "looksmax": {
   "sure": 0.95,
@@ -77,7 +77,7 @@
  },
  "misogyny": {
   "sure": 0.95,
-  "maybe": 0.8203
+  "maybe": 0.6225
  },
  "overstay": {
   "sure": 0.95,
@@ -89,7 +89,7 @@
  },
  "religion": {
   "sure": 0.95,
-  "maybe": 0.335
+  "maybe": 0.3
  },
  "runaway": {
   "sure": 0.95,

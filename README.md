@@ -73,7 +73,9 @@ The depth slider picks how hard Backscroll looks:
 | Careful | It reads each post up to five times, once for each group of categories |
 | Deep | The same, then it's asked again about each thing it found |
 
-Backscroll's own AI is a 22 MB language model taught with about 157,000 examples. On 795 made-up posts kept out of its training, the built-in check flagged 80% of the bad ones for the right reason, and 17% of the harmless ones by mistake. It selected 6% of the harmless ones for removal, so look through the list before you unrepost. Those posts were written for the test by a language model, and so were many of the training examples, so real posts may well go worse. `training/README.md` has the details.
+Backscroll's own AI is a 22 MB language model taught with about 179,000 examples. On 795 made-up posts kept out of its training, the built-in check flagged 84% of the bad ones for the right reason, and 18% of the harmless ones by mistake. It selected 6% of the harmless ones for removal, so look through the list before you unrepost. Those posts were written for the test by a language model, and so were many of the training examples, so real posts may well go worse. On 240 made-up comments it was 75% and 22%. `training/README.md` has the details.
+
+The word lists also see through disguised spellings such as `l00ksmaxx` or `r*pe`. Words that are often innocent, such as “send” or “ER”, are only looked for in your own comments and messages, and are listed without being selected.
 
 The other depths use [Chrome's built-in AI](https://github.com/webmachinelearning/prompt-api), which also runs on your processor and memory. [Google's requirements](https://developer.chrome.com/docs/ai/prompt-api) are an up-to-date Chrome on Windows 10 or 11, macOS 13 or later, Linux or a Chromebook Plus, 22 GB of free space, and either 16 GB of memory with 4 processor cores or a graphics card with more than 4 GB. Chrome downloads the model once, when you press “Download Chrome’s AI”, over a connection without a data limit. Google says no data is sent when the model is used.
 

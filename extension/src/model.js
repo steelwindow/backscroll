@@ -9,6 +9,7 @@ const file = (name) => chrome.runtime.getURL(name);
 const LONGEST = 64; // pieces it reads at once
 const WORDS = 32; // so longer texts are cut up
 const BATCH = 16;
+const SPOKEN_LIMIT = 0.9; // talk is cut into stretches with no full stops, and it's easily misread
 const PICTURE = /^(Cover|Slide|Picture|On screen)/;
 
 /** Long texts become overlapping stretches, so nothing is cut in half unseen. */
@@ -20,6 +21,28 @@ export function stretches(text) {
   return out;
 }
 
+/**
+ * A caption is read off every frame it's in, and some of those readings are garbled.
+ * Judging them all is asking for false alarms, so this keeps the clearest reading of
+ * each and drops the ones that are mostly junk. known: a Set of real words.
+ */
+export function clearest(texts, known) {
+  const reads = [...new Set(texts)].map((text) => {
+    const words = text.toLowerCase().match(/[\p{L}\p{N}'’]+/gu) ?? [];
+    const real = words.filter((w) => (w.length > 1 || w === 'a' || w === 'i') && w.split(/['’]/).every((part) => known.has(part)));
+    // An unknown longer word may be slang. Unknown scraps are junk.
+    const slang = words.filter((w) => /^\p{L}{3,}$/u.test(w) && !known.has(w)).length;
+    return { text, real: new Set(real), share: (real.length + slang / 2) / Math.max(1, words.length) };
+  }).filter((r) => r.real.size > 1 && r.share >= 0.7);
+  const score = (r) => r.real.size * r.share ** 2;
+  const kept = [];
+  for (const r of reads.sort((a, b) => score(b) - score(a))) {
+    const old = [...r.real].filter((w) => kept.some((k) => k.real.has(w))).length;
+    if (old / r.real.size <= 0.6) kept.push(r);
+  }
+  return kept.map((r) => r.text);
+}
+
 let loading = null;
 async function load() {
   ort.env.wasm.numThreads = 1;
@@ -29,7 +52,7 @@ async function load() {
     fetch(file('model/vocab.txt')).then((r) => r.text()),
     fetch(file('model/limits.json')).then((r) => r.json()),
   ]);
-  return { session, encode: makeTokenizer(vocab), limits };
+  return { session, encode: makeTokenizer(vocab), limits, known: new Set(vocab.split('\n').map((w) => w.trim())) };
 }
 
 /** → for each text, a number from 0 to 1 for each category in limits.json. */
@@ -49,10 +72,11 @@ async function score({ session, encode }, texts) {
   return rows;
 }
 
+const ready = () => (loading ??= load().catch((err) => { loading = null; throw err; }));
+
 /** segments: [{where, text}] → {category: {score, where, quote, level}}, level: 'sure' | 'maybe' | 'no' */
 export async function askModel(segments) {
-  loading ??= load().catch((err) => { loading = null; throw err; });
-  const model = await loading;
+  const model = await ready();
   const parts = segments.flatMap(({ where, text }) => stretches(text).map((quote) => ({ where, quote })));
   const rows = await score(model, parts.map((p) => p.quote));
   return Object.fromEntries(Object.entries(model.limits).map(([category, { sure, maybe }], c) => {
@@ -77,12 +101,22 @@ export async function checkHere(segments, enabled) {
     .map((s) => ({ ...s, text: s.text.replace(/#[\p{L}\p{N}_]+/gu, ' ') }))
     .filter((s) => (s.text.match(/\p{L}{3,}/gu) ?? []).length > 1);
   if (!readable.length) return words;
-  const model = await askModel(readable);
+  const { known } = await ready();
+  const pictures = readable.filter((s) => PICTURE.test(s.where));
+  const clear = new Set(clearest(pictures.map((s) => s.text), known));
+  const judged = readable.filter((s) => !PICTURE.test(s.where) || clear.delete(s.text));
+  if (!judged.length) return words;
+  const spoken = judged.filter((s) => s.where === 'Spoken');
+  const rest = judged.filter((s) => s.where !== 'Spoken');
+  const model = rest.length ? await askModel(rest) : {};
+  for (const [category, m] of Object.entries(spoken.length ? await askModel(spoken) : {})) {
+    if (m.score >= SPOKEN_LIMIT && m.level !== 'no' && (model[category]?.level ?? 'no') === 'no') model[category] = { ...m, level: 'maybe' };
+  }
   const found = [...words];
   for (const category of enabled) {
     const m = model[category];
     if (!m || m.level === 'no' || words.some((f) => f.category === category)) continue;
-    // Words read off a picture can come out garbled, so the model alone doesn't get those selected.
+    // Words read off a picture can come out garbled, and speech is easily misread, so the model alone doesn't get those selected.
     const doubtful = m.level === 'maybe' || PICTURE.test(m.where);
     found.push({ category, where: m.where, quote: m.quote, critical: CRITICISM.test(m.quote.toLowerCase()), ...(doubtful && { unsure: 'Backscroll isn’t certain about this one.' }) });
   }

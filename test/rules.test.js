@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CATEGORIES, checkLocally } from '../extension/src/rules.js';
+import { CATEGORIES, checkLocally, undisguise } from '../extension/src/rules.js';
 import { MEANINGS } from '../extension/src/ai.js';
 import { START, TOPICS } from '../extension/src/support.js';
 
@@ -62,4 +62,25 @@ test('nods to school shooters are listed but not selected, and one weak sign isn
     assert.match(hits[0].unsure, /school shooter/);
   }
   for (const texts of [['the grapes of WRATH'], ['Rampage was a great film'], ['natural selection in finches'], ['tcc registration is open']]) assert.deepEqual(check(...texts), [], texts.join());
+});
+
+test('disguised spellings are seen through, and quoted as written', () => {
+  const hits = (text) => checkLocally([{ where: 'Caption', text }], all);
+  for (const [text, category, quote] of [
+    ['bro is Looks.axxig again', 'looksmax', 'Looks.axxig'], ['l00ksmaxxing diary', 'looksmax', 'l00ksmaxxing'], ['my n1gg@', 'hate', 'n1gg@'], ['r.a.p.e jokes lol', 'threats', 'r.a.p.e'],
+    ['i will r*pe', 'threats', 'r*pe'], ['smoking w e e d', 'drugs', 'w e e d'], ['c0caine', 'drugs', 'c0caine'], ['new edit #bp', 'looksmax', '#bp'],
+  ]) assert.equal(hits(text).find((f) => f.category === category)?.quote, quote, text);
+  for (const text of ['it looks amazing', 'she looks ok. see you at 5', 'grapes and grapefruit', 'a therapist appointment', 'e.g. this one', 'v1.5 is out', 'that drape is nice', 'I looks at him', 'he looks a xylophone player', 'J.R.R. Tolkien', 'snigger', 'a 4*4 car']) assert.deepEqual(hits(text), [], text);
+  assert.equal(undisguise('k1ll').text, 'kill');
+});
+
+test('short words people type themselves are listed, not selected', () => {
+  const typed = (text, where = 'Comment') => checkLocally([{ where, text }], all);
+  for (const [text, category] of [['do you send?', 'sexual'], ['send', 'sexual'], ['u send 👀', 'sexual'], ['kill him', 'threats'], ['grape', 'threats'], ['🍇🍇', 'threats'], ['going ER', 'terror'], ['bp is real', 'looksmax']]) {
+    const [f] = typed(text);
+    assert.equal(f?.category, category, text);
+    assert.ok(f.unsure, text);
+    assert.deepEqual(typed(text, 'Spoken'), [], `${text}, said in someone else’s video`);
+  }
+  for (const text of ['do you send abroad?', 'send me the recipe', 'you killed it', 'grape juice', 'my mum is in the ER']) assert.deepEqual(typed(text), [], text);
 });

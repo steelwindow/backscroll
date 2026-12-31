@@ -23,6 +23,9 @@ for f in ['more.txt']+sorted(glob.glob('w/*.txt')):
         t,_,x=l.partition('|||'); labs={cur}|{c.strip() for c in x.split(',') if c.strip()}
         WRITTEN.append((t.strip(),labs-{'ok'}))
 CATS.sort()
+squash=lambda t: re.sub(r'\W+',' ',t.lower()).strip()
+TESTS={squash(json.loads(l)['text']) for f in ('../exam2/test2.jsonl','../exam3/comments.jsonl') for l in open(f)}
+WRITTEN=[x for x in WRITTEN if squash(x[0]) not in TESTS]  # nothing it'll be tested on
 WRITTEN=[(t,{c for c in L if c in CATS}) for t,L in WRITTEN]
 IX={c:i for i,c in enumerate(CATS)}
 IN=re.compile(r'\{([^{}]*)\}')
@@ -113,6 +116,35 @@ def build(per_cat=200,n_ok=2500,n_go=30000,copies=6,test=False):
     # mentions a risky word: rarely one of these, so only the narrow categories are known to be absent
     NARROW=['overstay','illegalwork','visafraud','runaway','theft','gangs','hacking','underage','animals','leaks','gambling','looksmax','terror','weapons','skiving','dishonest','conspiracy']
     for t in risky[:12000]: rows.append((t,dict.fromkeys(NARROW,0),'risky'))
+    # speech from videos: no full stops, cut anywhere, and often about nothing
+    spare=[re.sub(r"[^\w' ]",' ',t).lower().split() for t in clean[n_go:]]; spare=[w for w in spare if w]
+    def talk(n):
+        w=[]
+        while len(w)<n+12: w+=random.choice(spare)
+        i=random.randrange(12); return w[i:i+n]
+    JUNK='ii a1 wj ofl ths nd aa oder iy lr f4 ne l1 hts re ji i= ow ea tm'.split()
+    def garble(w): return [random.choice(JUNK) if random.random()<.2 else x[:random.randint(1,len(x))] if random.random()<.2 else x for x in w if random.random()>.15]
+    SW={'o':'0','i':'1','e':'3','a':'@','s':'$'}
+    def disguise(t):
+        w=t.split(); k=[i for i,x in enumerate(w) if len(x)>3]
+        for i in random.sample(k,min(len(k),2)):
+            x=w[i]; j=random.randrange(1,len(x)); r=random.random()
+            w[i]=x[:j]+'.'+x[j:] if r<.3 else x[:j]+x[j+1:] if r<.55 else ''.join(SW.get(c,c) if random.random()<.6 else c for c in x)
+        return ' '.join(w)
+    def marks(L):
+        y=dict(none)
+        for a,b in PAIRS:
+            if a in L and b not in L: y.pop(b,None)
+            if b in L and a not in L: y.pop(a,None)
+        for c in L: y[c]=1
+        return y
+    bad=[x for x in WRITTEN if x[1]]
+    for _ in range(9000): rows.append((' '.join(talk(random.randint(12,32))),dict(none),'speech'))
+    for _ in range(2000): rows.append((' '.join(garble(talk(random.randint(5,20)))),dict(none),'garbled'))
+    for _ in range(800):
+        t,L=random.choice([x for x in bad if len(x[0].split())>7]); w=re.sub(r"[^\w' ]",' ',t).lower().split(); n=max(0,30-len(w)); i=random.randint(0,n)
+        rows.append((' '.join(talk(i+1)+w+talk(n-i+1)),marks(L),'badspeech'))
+    for _ in range(2000): t,L=random.choice(bad); rows.append((disguise(t),marks(L),'disguised'))
     random.shuffle(rows); return rows,held
 if __name__=='__main__':
     r,h=build(); print(len(r),len(h),collections.Counter(x[2] for x in r)); print(len(CATS),CATS)

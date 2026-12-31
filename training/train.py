@@ -10,9 +10,10 @@ X=enc([r[0] for r in rows]); Y=np.full((len(rows),len(CATS)),-1,np.float32)
 for i,(_,y,_) in enumerate(rows):
     for c,v in y.items(): Y[i,IX[c]]=v
 net=Net(len(CATS)); load_base(net); torch.nn.init.constant_(net.head.bias,-3)
-BS=64; steps=int(len(X)/BS*EPOCHS)
+if len(sys.argv)>3: net.load_state_dict(torch.load(sys.argv[3]))  # carry on from an earlier one
+LR=8e-5 if len(sys.argv)<4 else 4e-5; BS=64; steps=int(len(X)/BS*EPOCHS)
 opt=torch.optim.AdamW([{'params':net.bert.parameters(),'lr':8e-5},{'params':net.head.parameters(),'lr':3e-3}],weight_decay=.01)
-sch=torch.optim.lr_scheduler.OneCycleLR(opt,[8e-5,3e-3],total_steps=steps+1,pct_start=.1)
+sch=torch.optim.lr_scheduler.OneCycleLR(opt,[LR,3e-3 if LR==8e-5 else 5e-4],total_steps=steps+1,pct_start=.1)
 def batches():
     while 1:
         ix=list(range(len(X))); random.shuffle(ix)

@@ -70,9 +70,10 @@ const PATTERNS = {
   hate: [
     /\bhitler\b/, /\bheil\b/, /\b(neo-?)?nazis?m?\b/, /\bwhite (power|supremacy|pride)\b/, /\bgas the\b/, /\b1488\b/,
     /\baustrian painter\b/, /\bmustache man\b/, /\bholocaust\b/, /\bgreat replacement\b/, /\bmein kampf\b/,
-    /\b(he|adolf) was right\b/,
+    /\b(he|adolf) was right\b/, /\bn+i+g+g+(a+h*|er|uh|let)[sz]?\b/,
   ],
   looksmax: [
+    /\blooks?[ -]?ma+x+\w*/, /\blooks?[^\w\s]?(a+x+|m+x+)\w*/, /\blooks(ax|mx)\w*/, /\bjbg\b/,
     /\b(looks?|soft|hard)[ -]?max+(ing|xing|ed)?\b/, /\bblack ?pill(ed)?\b/, /\bincels?\b/, /\bmewing\b/,
     /\bbone ?smash(ing)?\b/, /\btren(bolone)?\b/, /\btret(inoin)?\b/, /\btren+ ?max+(ing|ed)?\b/, /\bascension\b/, /\bheight ?mog/, /\bsub ?(3|5|human)\b/, /\bmogg?(ed|ing|s|er)?\b/, /\bcanthal tilt\b/, /\bpsl\b/,
     /\bit'?s over for\b/, /\bchadlite\b/, /\bheight ?pill(ed)?\b/, /\bmandible\b.*\bmaxilla\b/,
@@ -89,9 +90,10 @@ const PATTERNS = {
   toxic: [
     /\bkys\b/, /\bkill (yourself|urself|myself)\b/, /\bunalive\b/, /\bpro ?-?ana\b/, /\bthinspo\b/, /\bself[ -]?harm\b/,
     /\bstarv(e|ing) (yourself|myself)\b/, /\bmake (him|her|them) (suffer|jealous|pay)\b/, /\bcontrol (her|him)\b/,
-    /\bif (he|she) loved you\b.*\bhit\b/,
+    /\bif (he|she) loved you\b.*\bhit\b/, /\bkms\b/, /\bkill (himself|herself|themselves)\b/,
   ],
   terror: [
+    /\bell?iot+ rod?gers?\b/, /\bsupreme gentleman\b/,
     /\b(isis|isil|al[- ]?qaeda|hamas|hezbollah|boko haram|taliban|al[- ]?shabaab)\b/, /\bjihad\b/, /\bosama\b/, /\bbin laden\b/,
     /\b9\/11 was (good|deserved|funny)\b/, /\b(school|mass) shooter\b.*\b(hero|legend|king|goat)\b/,
     /\bbox ?cutters\b.*\b(respect|army|legends?|heroes)\b/, /\bdrove into\b.*\b(hero|legend|king)\b/,
@@ -143,6 +145,7 @@ const PATTERNS = {
     /\bopps?\b/, /\b(on|free) (the )?gang\b/, /\bdrive ?by\b/, /\bfree (my )?(shotta|don)\b/,
   ],
   threats: [
+    /\brap(e|ed|es|ing|ist|ists)\b/, /\bgrap(ed|ing|ist|ists)\b/, /\bgrape (her|him|them|you|u|me|dem|yuh)\b/,
     /\b(i'?ll|i will|gonna|going to|finna|mi a go) (kill|shoot|stab|murder|bomb|beat up)\b/, /\bshoot up (the|a|my)\b/, /\bdeserves? to (die|be shot)\b/,
     /\bhope (he|she|they|you) (dies?|die)\b/, /\bput (him|her|them) in (a|the) (grave|hospital)\b/,
     /\b(don'?t|do not) (come|go) to (school|work|church) (tomorrow|on (mon|tues|wednes|thurs|fri)day)\b/, /\bgive (him|her|them) something to cry about\b/,
@@ -181,7 +184,7 @@ const PATTERNS = {
   ],
   sexual: [
     /\bonly ?fans\b/, /\bnudes?\b/, /\bsugar (daddy|baby|mama)\b/, /\bporn(hub|o)?\b/, /\bspicy (content|link)\b/, /\bhorny\b/, /\bsend (feet|pics)\b/, /\bescort(ing)?\b/,
-    /\bstripper\b/,
+    /\bstripper\b/, /\bsend (me )?(noods?|feet|the vid)\b/, /\bof sub(s|scriptions?)?\b.*\bleaks?\b/,
   ],
   drinking: [
     /\bblack(ed)? ?out drunk\b/, /\b(so|too|always|get(ting)?) (drunk|wasted|hammered|smashed)\b/, /\bhung ?over\b/, /\bdrunk (at|in) (work|class|school)\b/,
@@ -217,7 +220,7 @@ export const CRITICISM = /\b(stop|against|condemn\w*|anti|not okay|not ok|isn'?t
 // Hashtags run words together (#whitepower), so read those without the \b edges.
 const COMPACT = {
   hate: /hitler|nazi|whitepower|austrianpainter|1488/,
-  looksmax: /looksmax|trenbolone|trenmax|tretinoin|^#tren$|^#tret$|ascension|softmax|hardmax|blackpill|incel|mewing|bonesmash|mogg|mogger|canthal|subhuman/,
+  looksmax: /looksmax|trenbolone|trenmax|tretinoin|^#tren$|^#tret$|ascension|softmax|hardmax|blackpill|incel|mewing|bonesmash|mogg|mogger|canthal|subhuman|^#(bp|jbgl?|psl|mogs?|ascend(ed|ing)?|[lh]tn)$/,
   misogyny: /redpill|foid|womenbelike|womenmoment|womenarethe/,
   misandry: /menaretrash|killallmen|ihatemen|banmen/,
   toxic: /thinspo|proana|selfharm|edtwt/,
@@ -245,7 +248,7 @@ const COMPACT = {
 
 // Nods to school shooters. Each can be innocent (a flower, a film, a shirt), so these are
 // listed but never selected, and the weakest only count when another comes with them.
-const SHOOTERS = /\bcolumbine\b|\b(dylan )?klebold\b|\beric harris\b|#(columbine|tcctok|tcctwt)|\bschool shooter (edit|fit|outfit|costume|cosplay|drip|aesthetic|core)\b/;
+const SHOOTERS = /\bcolumbine\b|\b(dylan )?klebold\b|\beric harris\b|#(columbine|tcctok|tcctwt|rampaging\b)|\bschool shooter (edit|fit|outfit|costume|cosplay|drip|aesthetic|core)\b/;
 const SHOOTER_SIGNS = [/\bwrath\b|#wrath\b/, /\bnatural selection\b|#naturalselection\b/, /\brampag(e|ing)\b/, /\btcc\b/, /\breb and vodka\b/, /\btrench ?coat mafia\b/];
 function shooters(segments) {
   const seen = (sign) => {
@@ -260,6 +263,43 @@ function shooters(segments) {
   const first = clear ?? (signs.length > 1 ? signs[0] : null);
   if (!first) return null;
     return { category: 'threats', where: first.where, quote: first.quote, critical: CRITICISM.test(first.lower), unsure: `This may be a nod to a school shooter${clear ? '' : `, because “${signs[0].quote}” and “${signs[1].quote}” come up together`}. It could also be harmless.` };
+}
+
+// Short things people write themselves, in comments and messages. Said on their own they
+// often mean something, but just as often don't, so they're listed and never selected.
+const OWN = [
+  ['sexual', /^\W*(((do|did|will|would|can|could|cud) )?(yo)?u (send|trade)|send)( (it|them|some|sum|one))?\W*$/i, 'It may be asking for private pictures.'],
+  ['threats', /\bkill(ed|ing|s|er)?\b(?! (it|the (lights?|game|vibe|beat|engine)|time|me|two birds)\b)/i, 'It mentions killing, which may only be a figure of speech.'],
+  ['threats', /\bgrapes?\b(?! (juice|soda|vines?|flavou?r|jelly|seeds?|fruit|tomato|leaves|jam)\b)|🍇/iu, '“Grape” is often code for rape. It may just be the fruit.'],
+  ['terror', /(?<!\b(in|to|at|from) (the )?)\bER\b/, '“ER” can mean Elliot Rodger, a mass killer. It may just be a hospital.'],
+  ['looksmax', /\b(bp|ltn|htn)\b/i, 'It may be looksmaxxing slang.'],
+];
+const TYPED = new Set(['Comment', 'Message']);
+
+// Disguised spellings: l00ksmaxx, k.i.l.l, n1gg@, r*pe, w e e d.
+const SWAPS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's', '!': 'i', '€': 'e' };
+const MASKED = ['kill', 'killed', 'rape', 'raped', 'rapist', 'nigga', 'niggas', 'nigger', 'faggot', 'retard', 'retarded', 'suicide', 'nudes', 'porn', 'cocaine', 'weed', 'hitler', 'nazi', 'looksmax', 'looksmaxxing', 'fuck', 'fucking', 'bitch', 'shit', 'cunt', 'murder'];
+/** → {text, at}: the text as it would normally be spelled, and where each letter came from. */
+export function undisguise(original) {
+  let text = '';
+  const at = [];
+  const put = (s, i) => { for (const c of s) { text += c; at.push(i); } };
+  for (const { 0: token, index } of original.matchAll(/\p{L}(?:[ .]\p{L}){3,}(?![\p{L}\p{N}])|\S+|\s+/gu)) {
+    const spaced = /^\p{L}([ .]\p{L})+$/u.test(token);
+    const mask = token.toLowerCase().match(/[a-z]+(\*+[a-z]*)+/);
+    const word = mask && MASKED.find((w) => new RegExp(`^${mask[0].replace(/\*/g, '[a-z]')}$`).test(w));
+    if (word) { [...word].forEach((c, i) => put(c, index + mask.index + i)); put(' ', index + token.length - 1); continue; }
+    const letters = /\p{L}/u.test(token);
+    [...token].forEach((c, n, all) => {
+      const i = index + all.slice(0, n).join('').length;
+      if (/[\u200b-\u200d\ufeff\u00ad]/.test(c)) return;
+      const inside = n > 0 && n < all.length - 1;
+      if (letters && inside && /[._|~ ]/.test(c) && (spaced || c !== ' ')) return;
+      const end = n === all.length - 1 && c === '!';
+      put(letters && !end && SWAPS[c] ? SWAPS[c] : c.normalize('NFKC').toLowerCase(), i);
+    });
+  }
+  return { text, at };
 }
 
 /** The user's own words and names to look for. These never leave the browser. */
@@ -277,11 +317,22 @@ export function checkWatchWords(segments, watch) {
 /** Same result shape as the AI check: [{category, where, quote, critical, unsure}], unsure only now and then */
 export function checkLocally(segments, enabled) {
   const findings = [];
+  const spelled = [];
   for (const category of enabled) {
-    for (const { where, text } of segments) {
+    for (const [n, { where, text }] of segments.entries()) {
       const lower = text.toLowerCase().replaceAll('’', "'");
       let hit = null;
       for (const p of PATTERNS[category] ?? []) if ((hit = lower.match(p))) break;
+      if (!hit) {
+        const { text: clear, at } = (spelled[n] ??= undisguise(lower));
+        for (const p of clear === lower ? [] : PATTERNS[category] ?? []) {
+          const m = clear.match(p);
+          if (!m) continue;
+          const [from, to] = [at[m.index], at[m.index + m[0].length - 1] + 1];
+          hit = Object.assign([lower.slice(from, to)], { index: from });
+          break;
+        }
+      }
       if (!hit) {
         const tag = (lower.match(/#[\p{L}\p{N}_]+/gu) ?? []).find((t) => COMPACT[category]?.test(t));
         if (tag) hit = Object.assign([tag], { index: lower.indexOf(tag) });
@@ -290,6 +341,13 @@ export function checkLocally(segments, enabled) {
         findings.push({ category, where, quote: text.slice(hit.index, hit.index + hit[0].length), critical: CRITICISM.test(lower) });
         break; // one piece of evidence per category is enough
       }
+    }
+  }
+  for (const [category, sign, unsure] of OWN) {
+    if (!enabled.includes(category) || findings.some((f) => f.category === category)) continue;
+    for (const { where, text } of segments) {
+      const hit = TYPED.has(where) && text.match(sign);
+      if (hit) { findings.push({ category, where, quote: hit[0].trim(), critical: false, unsure }); break; }
     }
   }
   if (enabled.includes('threats') && !findings.some((f) => f.category === 'threats')) {
