@@ -71,8 +71,9 @@ export async function askModel(segments) {
 export async function checkHere(segments, enabled) {
   const words = checkLocally(segments, enabled);
   // Hashtags aren't language, and the model guesses wildly at them. The word lists read those.
+  // Nor is what's left of a picture turned round, which is mostly bits of words.
   const readable = segments
-    .filter((s) => s.where !== 'Hashtags' && s.where !== 'Tags')
+    .filter((s) => !['Hashtags', 'Tags', 'Mirrored words'].includes(s.where))
     .map((s) => ({ ...s, text: s.text.replace(/#[\p{L}\p{N}_]+/gu, ' ') }))
     .filter((s) => (s.text.match(/\p{L}{3,}/gu) ?? []).length > 1);
   if (!readable.length) return words;

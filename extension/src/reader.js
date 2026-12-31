@@ -99,12 +99,18 @@ export async function readTranscript(tab, url, report) {
 
 export async function readImages(tab, urls, ocr, report, name = 'Slide', quick = false) {
   const results = await Promise.allSettled(
-    urls.map(async (url) => ocr.read(await (await fetchOk(url, tab.signal)).blob(), quick)),
+    urls.map(async (url) => {
+      const image = await (await fetchOk(url, tab.signal)).blob();
+      return Promise.all([ocr.read(image, quick), quick ? '' : ocr.readMirrored(image)]);
+    }),
   );
   if (tab.signal.aborted) throw new Stopped();
   results.forEach((r, i) => {
-    if (r.status === 'fulfilled') r.value.forEach((text) => report.add(`${name} ${i + 1}`, text));
-    else report.gaps.push(`${name.toLowerCase()} ${i + 1}`);
+    if (r.status === 'fulfilled') {
+      const [texts, turned] = r.value;
+      texts.forEach((text) => report.add(`${name} ${i + 1}`, text));
+      report.add('Mirrored words', turned);
+    } else report.gaps.push(`${name.toLowerCase()} ${i + 1}`);
   });
 }
 
@@ -171,7 +177,8 @@ export async function readVideo(tab, ocr, report, sel = 'video') {
       break;
     }
     // Reading runs while the next frame is being fetched.
-    const read = ocr.read(await tab.screenshot(rect));
+    const frame = await tab.screenshot(rect);
+    const read = Promise.all([ocr.read(frame), ocr.readMirrored(frame)]);
     read.catch(() => {}); // awaited below; this avoids an "unhandled" warning if we stop early
     reads.push(read);
   }
@@ -181,5 +188,8 @@ export async function readVideo(tab, ocr, report, sel = 'video') {
     v.popover = null;
     v.setAttribute('style', v.dataset.backscrollStyle);
   }, sel);
-  for (const text of (await Promise.all(reads)).flat()) report.add('On screen', text);
+  for (const [texts, turned] of await Promise.all(reads)) {
+    texts.forEach((text) => report.add('On screen', text));
+    report.add('Mirrored words', turned);
+  }
 }

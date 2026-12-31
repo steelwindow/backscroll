@@ -243,6 +243,25 @@ const COMPACT = {
   politics: /trump|maga|biden|election|freepalestine|politic|jlp|pnp|votered|voteblue|votelabour/,
 };
 
+// Nods to school shooters. Each can be innocent (a flower, a film, a shirt), so these are
+// listed but never selected, and the weakest only count when another comes with them.
+const SHOOTERS = /\bcolumbine\b|\b(dylan )?klebold\b|\beric harris\b|#(columbine|tcctok|tcctwt)|\bschool shooter (edit|fit|outfit|costume|cosplay|drip|aesthetic|core)\b/;
+const SHOOTER_SIGNS = [/\bwrath\b|#wrath\b/, /\bnatural selection\b|#naturalselection\b/, /\brampag(e|ing)\b/, /\btcc\b/, /\breb and vodka\b/, /\btrench ?coat mafia\b/];
+function shooters(segments) {
+  const seen = (sign) => {
+    for (const { where, text } of segments) {
+      const hit = text.toLowerCase().match(sign);
+      if (hit) return { where, quote: text.slice(hit.index, hit.index + hit[0].length), lower: text.toLowerCase() };
+    }
+    return null;
+  };
+  const clear = seen(SHOOTERS);
+  const signs = SHOOTER_SIGNS.map(seen).filter(Boolean);
+  const first = clear ?? (signs.length > 1 ? signs[0] : null);
+  if (!first) return null;
+    return { category: 'threats', where: first.where, quote: first.quote, critical: CRITICISM.test(first.lower), unsure: `This may be a nod to a school shooter${clear ? '' : `, because “${signs[0].quote}” and “${signs[1].quote}” come up together`}. It could also be harmless.` };
+}
+
 /** The user's own words and names to look for. These never leave the browser. */
 export function checkWatchWords(segments, watch) {
   const words = watch.split(/[,\n]/).map((w) => w.trim()).filter(Boolean);
@@ -255,7 +274,7 @@ export function checkWatchWords(segments, watch) {
   return findings;
 }
 
-/** Same result shape as the AI check: [{category, where, quote, critical}] */
+/** Same result shape as the AI check: [{category, where, quote, critical, unsure}], unsure only now and then */
 export function checkLocally(segments, enabled) {
   const findings = [];
   for (const category of enabled) {
@@ -272,6 +291,10 @@ export function checkLocally(segments, enabled) {
         break; // one piece of evidence per category is enough
       }
     }
+  }
+  if (enabled.includes('threats') && !findings.some((f) => f.category === 'threats')) {
+    const nod = shooters(segments);
+    if (nod) findings.push(nod);
   }
   return findings;
 }

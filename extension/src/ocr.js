@@ -30,6 +30,32 @@ async function twoWays(image, longest) {
   return [plain, await canvas.convertToBlob({ type: 'image/png' })];
 }
 
+// Selfie videos are often mirrored, so words on clothes come out backwards. Turns the
+// picture round and keeps only its strong colours, or null if it hasn't enough of them.
+async function mirrored(image) {
+  const bitmap = await createImageBitmap(image instanceof Blob ? image : await (await fetch(image)).blob());
+  const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.setTransform(-1, 0, 0, 1, canvas.width, 0);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const picture = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const { data } = picture;
+  let strong = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const most = Math.max(data[i], data[i + 1], data[i + 2]);
+    const on = most > 150 && most - Math.min(data[i], data[i + 1], data[i + 2]) > 110;
+    strong += on;
+    data[i] = data[i + 1] = data[i + 2] = on ? 0 : 255;
+  }
+  const share = strong / (data.length / 4);
+  if (share < 0.001 || share > 0.4) return null;
+  ctx.putImageData(picture, 0, 0);
+  return canvas.convertToBlob({ type: 'image/png' });
+}
+
 export async function startOcr() {
   const scheduler = Tesseract.createScheduler();
   const count = Math.max(1, Math.min(8, Math.floor(navigator.hardwareConcurrency / 2))); // more only get in each other’s way
@@ -69,6 +95,11 @@ export async function startOcr() {
       if (!quick) return (await Promise.all([plain, white].filter(Boolean).map(words))).filter(Boolean);
       const first = white ? await words(white) : '';
       return first.split(' ').length >= 5 ? [first] : [first, await words(plain)].filter(Boolean);
+    },
+    /** The same, for words that are the wrong way round. → text, often '' */
+    async readMirrored(image) {
+      const png = await mirrored(image);
+      return png ? words(png) : '';
     },
     stop: () => scheduler.terminate(),
   };
