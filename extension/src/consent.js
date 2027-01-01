@@ -1,7 +1,7 @@
 // What the user agreed to, when, and the exact words they saw.
 // Raise VERSION whenever the wording, terms or privacy notice changes: everyone
 // is then asked again.
-export const VERSION = '2026-12-31.1';
+export const VERSION = '2026-12-31.2';
 
 export const AGES = { adult: 'I’m 18 or older.', teen: 'I’m 13 to 17.', child: 'I’m under 13.' };
 export const PARENT = 'I’m their parent or guardian. I’ve read the terms and the privacy notice, and I agree to them using Backscroll.';

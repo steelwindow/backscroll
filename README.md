@@ -89,7 +89,11 @@ Some posts only give themselves away through hints, so after the word lists and 
 - **Odd capitals**, such as “jokER” for Elliot Rodger.
 - **On TikTok, what's around the post:** the sound, the account's name, the searches TikTok suggests next, and what up to 40 public comments point to.
 
-One weak hint does nothing. Enough of them together list the post, with the reasons, but never select it. Rude, flirty or political comments turn up under anything, so for those subjects there has to be a hint in the post too. Suggested searches and comments are only there once a video is opened, so they belong to the second pass. Comments are thrown away once they've been counted.
+- **What's in the picture.** `extension/src/look.js` checks covers, slides and up to 10 frames of each video for nine subjects: high places, guns, alcohol, drugs or tobacco, gambling, underwear or swimwear, bodybuilders, cash and protests. It uses a 43 MB open model, TinyCLIP. A gun or drugs are enough to list a post. The rest only count along with other hints, such as “just do it” over a view from a bridge.
+
+It can't follow what happens in a video or get a joke, and it doesn't look for blood or self-harm.
+
+One weak hint does nothing. Enough of them together list the post, with the reasons, but never select it. Rude, flirty or political comments turn up under anything, so for those subjects there has to be a hint in the post too. Suicide and self-harm are the exception: three or more comments about it, and at least 15% of those read, are enough to list the post. Suggested searches and comments are only there once a video is opened, so they belong to the second pass. Comments are thrown away once they've been counted.
 
 Reading comments has only been tested on the stand-in site: the live comment panel didn't load in the signed-out test browser. Codes used to sexualise children aren't on the list.
 
@@ -97,7 +101,7 @@ Reading comments has only been tested on the stand-in site: the live comment pan
 
 On TikTok with depth set to “Built in”, a scan has two passes:
 
-1. **Checking.** The repost list already carries each post's caption, hashtags, transcript address, cover and slides, about 30 posts at a time. Backscroll reads those as the page loads them, so nothing has to be opened. A list of 400 went at about 20,500 an hour on a computer with 4 processor cores. That was on the stand-in site, so the real one may load its list more slowly.
+1. **Checking.** The repost list already carries each post's caption, hashtags, transcript address, cover and slides, about 30 posts at a time. Backscroll reads those as the page loads them, so nothing has to be opened. A list of 400 went at about 23,000 an hour on a computer with 4 processor cores. That was on the stand-in site, so the real one may load its list more slowly.
 2. **Watching.** Videos that came up clean are then opened one by one, and Backscroll reads the words on screen once a second. That takes several seconds or more for each. You can stop at any point, keep the results and carry on later.
 
 The other sites, and the depths that use Chrome's AI, open every post. Backscroll opens one to three tabs at once for that, depending on the computer. `node test/speed.js 1000 cover.jpg` measures the first pass.

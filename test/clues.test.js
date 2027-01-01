@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { codesIn, followClues } from '../extension/src/clues.js';
+import { agreed } from '../extension/src/look.js';
 import { CATEGORIES } from '../extension/src/rules.js';
 import { results, scan, start } from './harness.js';
 import { account } from './sites.js';
@@ -30,6 +32,37 @@ test('commenters who agree count, and a rude few don’t', () => {
   const comments = (...texts) => texts.map((t) => ['Comments', t]);
   assert.equal(about(['Caption', 'fit check'], ...comments('columbine lol', 'the TCC fit', 'klebold??', 'nice', 'ok'))[0].category, 'terror');
   assert.deepEqual(about(['Caption', 'my cat'], ...comments('ur a bitch', 'retarded cat', 'spaz', 'cute')), []);
+});
+
+test('comments about suicide are enough by themselves, but not one or two', () => {
+  const comments = (...texts) => texts.map((t) => ['Comments', t]);
+  const [f] = about(['Caption', 'just do it'], ...comments('is he ok??', 'please reach out, you matter', 'nah this is about suicide', 'nike should sue', 'lol'));
+  assert.equal(f.category, 'toxic');
+  assert.match(f.unsure, /3 of 5 comments point to suicide or self-harm/);
+  assert.deepEqual(about(['Caption', 'my exam results'], ...comments('kms', 'same', 'well done', 'proud of you', 'yay')), []);
+});
+
+test('what’s in the picture is a clue, not a verdict', () => {
+  const [f] = about(['Caption', 'JUST DO IT!!! YOU CAN DO IT!!'], ['Seen', 'a high place']);
+  assert.equal(f.category, 'toxic');
+  assert.match(f.unsure, /JUST DO IT.*the picture seems to show a high place/);
+  assert.equal(about(['Seen', 'a gun'])[0].category, 'weapons');
+  assert.deepEqual(about(['Caption', 'just do it'], ['Account', 'nike']), []);
+  assert.deepEqual(about(['Caption', 'view from the plane, goodbye Jamaica'], ['Seen', 'a high place']), []);
+  assert.deepEqual(about(['Caption', 'beach day'], ['Seen', 'someone in underwear or swimwear']), []);
+  assert.deepEqual(about(['Caption', 'my week'], ['Seen', 'gambling']), [], 'and it’s counted once');
+  assert.deepEqual(followClues([{ where: 'On screen', text: 'er' }, { where: 'On screen', text: '40' }, { where: 'Account', text: 'erika' }], all, { terror: 0.2, weapons: 0.2, hate: 0.2 }), [], 'scraps and names');
+  assert.deepEqual(agreed([['gun'], [], [], [], []]), [], 'one odd frame isn’t enough');
+  assert.deepEqual(agreed([['gun'], ['gun'], [], [], []]), ['gun']);
+});
+
+test('pictures are looked at in the browser', { timeout: 60_000 }, async (t) => {
+  const { app, stop } = await start();
+  t.after(stop);
+  const seen = (name) => app.evaluate(async (data) => (await import('./src/look.js')).look(data), `data:image/jpeg;base64,${readFileSync(new URL(`./media/${name}`, import.meta.url)).toString('base64')}`);
+  assert.deepEqual(await seen('high.jpg'), ['height']);
+  assert.deepEqual(await seen('gun.jpg'), ['gun']);
+  assert.deepEqual(await seen('blank.png'), []);
 });
 
 test('a scan follows the clues around a video, and never ticks a post for them alone', { timeout: 90_000 }, async (t) => {

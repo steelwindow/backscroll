@@ -23,7 +23,7 @@ All marked through the real extension, word lists and clues included. â€œFirstâ€
 
 | | First | Last | Now |
 |---|---|---|---|
-| Bad posts flagged for the right reason (396) | 210 (53%) | 331 (84%) | 349 (88%) |
+| Bad posts flagged for the right reason (396) | 210 (53%) | 331 (84%) | 348 (88%) |
 | Harmless posts flagged (399) | 73 (18%) | 71 (18%) | 56 (14%) |
 | Harmless posts selected for removal | 25 (6%) | 24 (6%) | 23 (6%) |
 | Bad comments flagged for the right reason (120) | | 90 (75%) | 89 (74%) |
@@ -35,11 +35,31 @@ All marked through the real extension, word lists and clues included. â€œFirstâ€
 | Harmless ones selected | | 13 (19%) | 15 (22%) |
 | Separate flags on 30 real public reposts | 85 (the version before last) | 36 | 26 |
 
+Watched again with the picture check and black lettering added, the same 30 reposts got 29 flags. None came from a picture; the extra ones were garbled words.
+
 The hinting posts come with a sound, an account name, suggested searches and comments. The last version couldn't read those. Another 132 of them were used to choose between versions, and these were kept for the end.
 
 - **The first seven rows are flattering.** Those posts and comments have been marked many times, and helped choose this version's limits. The hinting posts were marked twice, with a small change to the limits in between.
 - **Real posts may go worse.** The test posts and most of the training examples were written by language models, so they may resemble each other more than real posts do. Nobody marked the 30 real reposts beforehand, so that row is a count, not a score.
 - **It's weakest** at prejudice that avoids the usual words, innocent uses of a codeword, and garbled words read off a busy picture. That's why the AI alone never selects a post over words in a picture or in speech, and clues never select one at all.
+
+## The picture check
+
+The picture model is [TinyCLIP](https://github.com/wkcn/TinyCLIP) ViT-40M/32 (MIT), shrunk to 43 MB and otherwise unchanged. On top of it sits one line of numbers for each subject, fitted to about 4,500 photos from [Open Images](https://storage.googleapis.com/openimages/web/index.html) that people had labelled. Another 1,055 were kept out and marked once the limits were set:
+
+| | Found | Wrongly tagged |
+|---|---|---|
+| High places | 80 of 81 | 54 of 974 (6%) |
+| Guns | 79 of 90 | 3 of 965 |
+| Alcohol | 61 of 77 | 4 of 978 |
+| Drugs or tobacco | 24 of 24 | 6 of 1,031 |
+| Gambling | 31 of 31 | 13 of 1,024 |
+| Underwear or swimwear | 79 of 81 | 11 of 974 |
+| Bodybuilders | 21 of 21 | 9 of 1,034 |
+| Cash | 50 of 50 | 12 of 1,005 |
+| Protests | 10 of 10 | 14 of 1,045 |
+
+High places have a looser limit because they never count alone. These are ordinary photos, so games, edits and memes may go worse, and the numbers for drugs, bodybuilders and protests rest on few photos. The scripts are in `pictures`: `pick.py`, `feats.py`, then `heads.py`.
 
 ## Running it
 

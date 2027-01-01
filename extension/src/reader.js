@@ -1,6 +1,7 @@
 // What every platform shares: finding things on a page and reading pictures,
 // video and transcripts.
 import { sleep, Stopped } from './browser.js';
+import { SUBJECTS, agreed, look } from './look.js';
 
 /** The site wants a person. We never try to get past these; the user does it. */
 export class NeedsPerson extends Error {}
@@ -101,13 +102,15 @@ export async function readImages(tab, urls, ocr, report, name = 'Slide', quick =
   const results = await Promise.allSettled(
     urls.map(async (url) => {
       const image = await (await fetchOk(url, tab.signal)).blob();
-      return Promise.all([ocr.read(image, quick), quick ? '' : ocr.readMirrored(image)]);
+      const seen = look(image).catch(() => []); // a hint at most, so no reason to stop
+      return Promise.all([ocr.read(image, quick), quick ? '' : ocr.readMirrored(image), seen]);
     }),
   );
   if (tab.signal.aborted) throw new Stopped();
   results.forEach((r, i) => {
     if (r.status === 'fulfilled') {
-      const [texts, turned] = r.value;
+      const [texts, turned, seen] = r.value;
+      seen.forEach((name) => report.add('Seen', SUBJECTS[name]));
       texts.forEach((text) => report.add(`${name} ${i + 1}`, text));
       report.add('Mirrored words', turned);
     } else report.gaps.push(`${name.toLowerCase()} ${i + 1}`);
@@ -116,6 +119,7 @@ export async function readImages(tab, urls, ocr, report, name = 'Slide', quick =
 
 const FRAME_EVERY = 1; // seconds. Edits flash words up for less than two
 const MAX_FRAMES = 90;
+const LOOKS = 10; // frames whose picture is looked at as well as read
 const MAX_GAP = 5; // seconds between looks before a video counts as only partly read
 
 /** Steps through a video on the page and reads the words in each frame. */
@@ -170,6 +174,10 @@ export async function readVideo(tab, ocr, report, sel = 'video') {
   const count = Math.max(1, Math.min(MAX_FRAMES, Math.ceil(duration / FRAME_EVERY)));
   if (duration / count > MAX_GAP) report.gaps.push('parts of a long video');
   const reads = [];
+  const looks = [];
+  // The first change of layout can take a moment to reach the screen.
+  await tab.run(showFrame, sel, 0);
+  await sleep(150);
   for (let i = 0; i < count; i++) {
     const rect = await tab.run(showFrame, sel, ((i + 0.5) * duration) / count);
     if (!rect) {
@@ -181,6 +189,7 @@ export async function readVideo(tab, ocr, report, sel = 'video') {
     const read = Promise.all([ocr.read(frame), ocr.readMirrored(frame)]);
     read.catch(() => {}); // awaited below; this avoids an "unhandled" warning if we stop early
     reads.push(read);
+    if (i % Math.ceil(count / LOOKS) === 0) looks.push(look(frame).catch(() => []));
   }
   await tab.run((s) => {
     const v = document.querySelector(s);
@@ -188,6 +197,7 @@ export async function readVideo(tab, ocr, report, sel = 'video') {
     v.popover = null;
     v.setAttribute('style', v.dataset.backscrollStyle);
   }, sel);
+  agreed(await Promise.all(looks)).forEach((name) => report.add('Seen', SUBJECTS[name]));
   for (const [texts, turned] of await Promise.all(reads)) {
     texts.forEach((text) => report.add('On screen', text));
     report.add('Mirrored words', turned);

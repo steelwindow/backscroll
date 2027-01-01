@@ -30,6 +30,29 @@ async function twoWays(image, longest) {
   return [plain, await canvas.convertToBlob({ type: 'image/png' })];
 }
 
+// Black lettering over a scene, or null if there isn't any.
+async function black(image) {
+  const bitmap = await createImageBitmap(image instanceof Blob ? image : await (await fetch(image)).blob());
+  const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const picture = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const { data } = picture;
+  let dark = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const on = Math.max(data[i], data[i + 1], data[i + 2]) <= 45;
+    dark += on;
+    data[i] = data[i + 1] = data[i + 2] = on ? 0 : 255;
+  }
+  const share = dark / (data.length / 4);
+  if (share < 0.005 || share > 0.75) return null; // the bars above and below a wide video are black too
+  ctx.putImageData(picture, 0, 0);
+  return canvas.convertToBlob({ type: 'image/png' });
+}
+
 // Selfie videos are often mirrored, so words on clothes come out backwards. Turns the
 // picture round and keeps only its strong colours, or null if it hasn't enough of them.
 async function mirrored(image) {
@@ -92,7 +115,7 @@ export async function startOcr() {
      */
     async read(image, quick = false) {
       const [plain, white] = await twoWays(image, quick ? 640 : LONGEST);
-      if (!quick) return (await Promise.all([plain, white].filter(Boolean).map(words))).filter(Boolean);
+      if (!quick) return (await Promise.all([plain, white, await black(image)].filter(Boolean).map(words))).filter(Boolean);
       const first = white ? await words(white) : '';
       return first.split(' ').length >= 5 ? [first] : [first, await words(plain)].filter(Boolean);
     },
